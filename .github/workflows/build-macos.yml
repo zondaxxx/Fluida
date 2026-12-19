@@ -43,7 +43,7 @@ jobs:
 
       - name: Install Homebrew dependencies
         run: |
-          libs="dav1d ffmpeg@6 jpeg-xl libavif libheif minizip openal-soft openh264 openssl opus qtbase qtimageformats qtshadertools qtsvg xz"
+          libs="boost dav1d ffmpeg@6 jpeg-xl libavif libheif libvpx lz4 minizip openal-soft openh264 openssl opus qtbase qtimageformats qtshadertools qtsvg xxhash xz"
           brew update
           brew install autoconf automake cmake libtool ninja pkg-config python $libs
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -52,7 +52,6 @@ jobs:
           brew list --versions $libs >> CACHE_KEY.txt
           echo "$MANUAL_CACHING" >> CACHE_KEY.txt
           echo "$GITHUB_WORKSPACE" >> CACHE_KEY.txt
-          md5 -q "$REPO_NAME/.github/workflows/build-macos.yml" >> CACHE_KEY.txt
           echo "CACHE_KEY=$(md5 -q CACHE_KEY.txt)" >> "$GITHUB_ENV"
 
           echo "MACOSX_DEPLOYMENT_TARGET=$(grep 'set(QT_SUPPORTED_MIN_MACOS_VERSION' /opt/homebrew/Cellar/qtbase/*/lib/cmake/Qt6/Qt6ConfigExtras.cmake | sed -E 's/^.*"(.*)"\)$/\1/')" >> "$GITHUB_ENV"
@@ -65,6 +64,7 @@ jobs:
         with:
           path: ${{ env.LibrariesPath }}/local/tdesktop_rust
           key: ${{ runner.OS }}-tdesktop-rust-${{ env.TLOTTIE }}-${{ env.WALLET_ENGINE }}-${{ env.TINYASR }}-${{ env.TINYLID }}-${{ env.TMATH }}-${{ env.TMARKDOWN }}-${{ env.RUST_PATCHES }}-${{ env.RUST_TOOLCHAIN }}-${{ env.CACHE_KEY }}
+          save-always: true
 
       - name: Build Rust libraries
         if: steps.cache-tdesktop-rust.outputs.cache-hit != 'true'
@@ -172,6 +172,7 @@ jobs:
         with:
           path: ${{ env.LibrariesPath }}/local/rnnoise
           key: ${{ runner.OS }}-rnnoise-${{ env.RNNOISE }}-${{ env.CACHE_KEY }}
+          save-always: true
 
       - name: Build RNNoise
         if: steps.cache-rnnoise.outputs.cache-hit != 'true'
@@ -190,6 +191,7 @@ jobs:
         with:
           path: ${{ env.LibrariesPath }}/local/tg_owt
           key: ${{ runner.OS }}-webrtc-${{ env.WEBRTC }}-${{ env.CACHE_KEY }}
+          save-always: true
 
       - name: Build WebRTC (tg_owt)
         if: steps.cache-webrtc.outputs.cache-hit != 'true'
@@ -211,6 +213,7 @@ jobs:
         with:
           path: ${{ env.LibrariesPath }}/local/tde2e
           key: ${{ runner.OS }}-tde2e-${{ env.TDE2E }}-${{ env.CACHE_KEY }}
+          save-always: true
 
       - name: Build TDE2E
         if: steps.cache-tde2e.outputs.cache-hit != 'true'
