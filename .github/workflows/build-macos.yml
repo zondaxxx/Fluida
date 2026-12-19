@@ -132,13 +132,8 @@ jobs:
           cargo new --lib --vcs none tdesktop_rust
           cd tdesktop_rust
           printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
-          cargo add --path ../tlottie --features c-api
-          cargo add --path ../wallet-engine
-          cargo add --path ../tinyasr --features c-api
-          cargo add --path ../tinylid --features c-api
-          cargo add --path ../tmath/ffi
-          cargo add --path ../tmarkdown/ffi
-          cargo rustc --lib --release \
+          cp ../rust-patches/tdesktop_rust/Cargo.toml ../rust-patches/tdesktop_rust/Cargo.lock .
+          cargo rustc --locked --lib --release \
             --crate-type staticlib --crate-type cdylib \
             --config "profile.release.opt-level='z'" \
             --config "profile.release.lto='thin'" \
@@ -159,8 +154,7 @@ jobs:
             "$LibrariesPath/local/tdesktop_rust/include/tinyasr" \
             "$LibrariesPath/local/tdesktop_rust/include/tinylid" \
             "$LibrariesPath/local/tdesktop_rust/include/tmath" \
-            "$LibrariesPath/local/tdesktop_rust/include/tmarkdown" \
-            "$LibrariesPath/local/tdesktop_rust/src/wallet_engine"
+            "$LibrariesPath/local/tdesktop_rust/include/tmarkdown"
           install -m 644 target/release/libtdesktop_rust.a "$LibrariesPath/local/tdesktop_rust/lib/libtdesktop_rust.a"
           install -m 644 ../tlottie/include/tlottie.h "$LibrariesPath/local/tdesktop_rust/include/tlottie/tlottie.h"
           install -m 644 ../tinyasr/include/tinyasr.h "$LibrariesPath/local/tdesktop_rust/include/tinyasr/tinyasr.h"
@@ -171,10 +165,6 @@ jobs:
           cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
             --library --out-dir "$LibrariesPath/local/tdesktop_rust/include/wallet_engine" \
             target/release/libtdesktop_rust.dylib
-          if [ -f "$LibrariesPath/local/tdesktop_rust/include/wallet_engine/wallet_engine.cpp" ]; then
-            mv "$LibrariesPath/local/tdesktop_rust/include/wallet_engine/wallet_engine.cpp" \
-               "$LibrariesPath/local/tdesktop_rust/src/wallet_engine/wallet_engine.cpp"
-          fi
 
       - name: RNNoise cache
         id: cache-rnnoise
