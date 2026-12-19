@@ -1146,6 +1146,12 @@ void AyuSettings::setStreamerMode(bool val) {
 	save();
 }
 
+void AyuSettings::setLiquidGlass(bool val) {
+	if (_liquidGlass.current() == val) return;
+	_liquidGlass = val;
+	save();
+}
+
 void to_json(nlohmann::json &j, const AyuSettings &s) {
 	auto ghostAccounts = nlohmann::json::object();
 	for (const auto &[key, value] : s._ghostAccounts) {
@@ -1247,6 +1253,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
+		{"liquidGlass", s._liquidGlass.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1363,6 +1370,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._avatarCorners = ValueOr(j, "avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
+	s._liquidGlass = ValueOr(j, "liquidGlass", defaults._liquidGlass.current());
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {

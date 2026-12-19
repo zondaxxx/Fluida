@@ -129,7 +129,13 @@ void FiltersMenu::setup() {
 	_menu.setIsMenuButton(true);
 	_menu.setAccessibleName(tr::lng_main_menu(tr::now));
 
+#ifdef Q_OS_MAC
+	if (!AyuSettings::getInstance().liquidGlass()) {
+		_outer.setAttribute(Qt::WA_OpaquePaintEvent);
+	}
+#else // Q_OS_MAC
 	_outer.setAttribute(Qt::WA_OpaquePaintEvent);
+#endif // Q_OS_MAC
 	_outer.show();
 
 	// Keep the sidebar's Tab chain in visual order: the main menu button

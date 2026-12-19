@@ -213,6 +213,14 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::hidePremiumStatuses,
 		.setter = &AyuSettings::setHidePremiumStatuses,
 	});
+#ifdef Q_OS_MAC
+	ayu.addSettingToggle({
+		.id = u"ayu/liquidGlass"_q,
+		.title = rpl::single(u"Liquid Glass"_q),
+		.getter = &AyuSettings::liquidGlass,
+		.setter = &AyuSettings::setLiquidGlass,
+	});
+#endif // Q_OS_MAC
 
 	const auto controller = builder.controller();
 	builder.addButton({

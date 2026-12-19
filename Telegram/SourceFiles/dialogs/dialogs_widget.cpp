@@ -2629,7 +2629,13 @@ void Widget::startChatsFilterSlide(
 	_chatsFilterSlideCanvas = std::make_unique<Ui::RpWidget>(this);
 	const auto canvas = _chatsFilterSlideCanvas.get();
 	canvas->setAttribute(Qt::WA_TransparentForMouseEvents);
+#ifdef Q_OS_MAC
+	if (!AyuSettings::getInstance().liquidGlass()) {
+		canvas->setAttribute(Qt::WA_OpaquePaintEvent);
+	}
+#else // Q_OS_MAC
 	canvas->setAttribute(Qt::WA_OpaquePaintEvent);
+#endif // Q_OS_MAC
 	canvas->setGeometry(_scroll->geometry());
 	const auto animation
 		= canvas->lifetime().make_state<Window::SlideAnimation>();

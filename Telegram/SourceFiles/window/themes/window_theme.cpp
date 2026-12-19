@@ -41,6 +41,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_themes_chat.h"
 #include "window/themes/window_themes_embedded.h"
 #include "window/window_controller.h"
+#ifdef Q_OS_MAC
+#include "ayu/ayu_settings.h"
+#endif // Q_OS_MAC
 
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonDocument>
@@ -524,6 +527,79 @@ void ClearEditingPalette() {
 	QFile(EditingPalettePath()).remove();
 }
 
+#ifdef Q_OS_MAC
+struct LiquidGlassColorSpec {
+	QLatin1String name;
+	style::color color;
+	uchar alpha;
+};
+
+[[nodiscard]] std::vector<LiquidGlassColorSpec> LiquidGlassSpecs() {
+	return {
+		{ QLatin1String("titleBg"), st::titleBg, 115 },
+		{ QLatin1String("titleBgActive"), st::titleBgActive, 115 },
+		{ QLatin1String("sideBarBg"), st::sideBarBg, 110 },
+		{ QLatin1String("sideBarBgActive"), st::sideBarBgActive, 175 },
+		{ QLatin1String("sideBarBgRipple"), st::sideBarBgRipple, 150 },
+		{ QLatin1String("dialogsBg"), st::dialogsBg, 155 },
+		{ QLatin1String("windowBg"), st::windowBg, 155 },
+		{ QLatin1String("dialogsBgOver"), st::dialogsBgOver, 180 },
+		{ QLatin1String("windowBgOver"), st::windowBgOver, 180 },
+		{ QLatin1String("dialogsBgActive"), st::dialogsBgActive, 215 },
+		{ QLatin1String("topBarBg"), st::topBarBg, 165 },
+		{ QLatin1String("historyComposeAreaBg"), st::historyComposeAreaBg, 165 },
+		{ QLatin1String("historyComposeButtonBg"), st::historyComposeButtonBg, 165 },
+		{ QLatin1String("historyReplyBg"), st::historyReplyBg, 165 },
+		{ QLatin1String("historyPinnedBg"), st::historyPinnedBg, 165 },
+		{ QLatin1String("menuBg"), st::menuBg, 205 },
+		{ QLatin1String("boxBg"), st::boxBg, 205 },
+		{ QLatin1String("importantTooltipBg"), st::importantTooltipBg, 205 },
+		{ QLatin1String("shadowFg"), st::shadowFg, 55 },
+		{ QLatin1String("titleShadow"), st::titleShadow, 55 },
+	};
+}
+
+std::vector<QColor> LiquidGlassSavedColors;
+bool LiquidGlassPaletteApplied = false;
+
+void ApplyLiquidGlassChrome(bool captureBase) {
+	const auto specs = LiquidGlassSpecs();
+	if (captureBase || LiquidGlassSavedColors.size() != specs.size()) {
+		LiquidGlassSavedColors.resize(specs.size());
+		for (auto i = std::size_t(0); i != specs.size(); ++i) {
+			LiquidGlassSavedColors[i] = specs[i].color->c;
+		}
+		LiquidGlassPaletteApplied = false;
+	}
+	const auto enabled = AyuSettings::getInstance().liquidGlass();
+	if (enabled) {
+		for (auto i = std::size_t(0); i != specs.size(); ++i) {
+			const auto base = LiquidGlassSavedColors[i];
+			if (base.alpha() == 255) {
+				style::main_palette::setColor(
+					specs[i].name,
+					uchar(base.red()),
+					uchar(base.green()),
+					uchar(base.blue()),
+					specs[i].alpha);
+			}
+		}
+		LiquidGlassPaletteApplied = true;
+	} else if (LiquidGlassPaletteApplied) {
+		for (auto i = std::size_t(0); i != specs.size(); ++i) {
+			const auto base = LiquidGlassSavedColors[i];
+			style::main_palette::setColor(
+				specs[i].name,
+				uchar(base.red()),
+				uchar(base.green()),
+				uchar(base.blue()),
+				uchar(base.alpha()));
+		}
+		LiquidGlassPaletteApplied = false;
+	}
+}
+#endif // Q_OS_MAC
+
 } // namespace
 
 ChatBackground::AdjustableColor::AdjustableColor(style::color data)
@@ -580,6 +656,14 @@ void ChatBackground::start() {
 	}, _lifetime);
 
 	initialRead();
+
+#ifdef Q_OS_MAC
+	AyuSettings::getInstance().liquidGlassChanges(
+	) | rpl::on_next([=](bool) {
+		ApplyLiquidGlassChrome(false);
+		style::NotifyPaletteChanged();
+	}, _lifetime);
+#endif // Q_OS_MAC
 
 	Core::App().domain().activeSessionValue(
 	) | rpl::filter([=](Main::Session *session) {
@@ -1097,6 +1181,9 @@ void ChatBackground::saveForRevert() {
 }
 
 void ChatBackground::saveAdjustableColors() {
+#ifdef Q_OS_MAC
+	ApplyLiquidGlassChrome(true);
+#endif // Q_OS_MAC
 	for (auto &color : _adjustableColors) {
 		color.original = color.item->c;
 	}

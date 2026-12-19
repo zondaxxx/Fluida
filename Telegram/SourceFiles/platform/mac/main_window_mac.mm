@@ -48,6 +48,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/unread_counter_format.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "window/themes/window_theme.h"
+#include "ui/style/style_core.h"
 
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
@@ -62,6 +64,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <CoreFoundation/CFURL.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hidsystem/ev_keymap.h>
+#include <QuartzCore/QuartzCore.h>
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
@@ -92,6 +95,38 @@ constexpr auto kHideAfterFullscreenTimeoutMs = 3000;
 constexpr auto kTitleUserpicSize = 16;
 constexpr auto kTitleUserpicSkip = 5;
 constexpr auto kTitleSideSkip = 8;
+
+NSView *CreateLiquidGlassView(NSRect frame) {
+	if (Class glassClass = NSClassFromString(@"NSGlassEffectView")) {
+		NSView *glass = [[glassClass alloc] initWithFrame:frame];
+		if (glass) {
+			if ([glass respondsToSelector:@selector(setStyle:)]) {
+				[glass setValue:@(0) forKey:@"style"];
+			}
+			if ([glass respondsToSelector:@selector(setCornerRadius:)]) {
+				[glass setValue:@(12.0) forKey:@"cornerRadius"];
+			}
+			[glass setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+			return glass;
+		}
+	}
+	NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:frame];
+	[vev setMaterial:NSVisualEffectMaterialUnderWindowBackground];
+	[vev setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
+	[vev setState:NSVisualEffectStateFollowsWindowActiveState];
+	[vev setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+	return vev;
+}
+
+void SyncLiquidGlassAppearance(NSView *glassView) {
+	if (!glassView) {
+		return;
+	}
+	NSAppearanceName name = Window::Theme::IsNightMode()
+		? NSAppearanceNameDarkAqua
+		: NSAppearanceNameAqua;
+	[glassView setAppearance:[NSAppearance appearanceNamed:name]];
+}
 constexpr auto kHideChatAvatarPref = "window-title-hide-chat-avatar";
 
 [[nodiscard]] rpl::event_stream<> &TitleCustomizationChanges() {
@@ -236,6 +271,9 @@ public:
 	explicit Private(not_null<MainWindow*> window);
 
 	void setNativeWindow(NSWindow *window, NSView *view);
+	void applyLiquidGlass();
+	void removeLiquidGlass();
+	void updateLiquidGlassAppearance();
 	void initTouchBar(
 		NSWindow *window,
 		not_null<Window::Controller*> controller);
@@ -255,6 +293,10 @@ private:
 
 	NSWindow * __weak _nativeWindow = nil;
 	NSView * __weak _nativeView = nil;
+	NSView *_glassView = nil;
+	NSColor *_savedWindowBackgroundColor = nil;
+	BOOL _savedWindowOpaque = YES;
+	bool _savedWindowState = false;
 
 	MainWindowObserver *_observer = nullptr;
 	RootTouchBar *_touchBar = nil;
@@ -370,6 +412,78 @@ void MainWindow::Private::setNativeWindow(NSWindow *window, NSView *view) {
 		0);
 }
 
+void MainWindow::Private::applyLiquidGlass() {
+	if (!AyuSettings::getInstance().liquidGlass()) {
+		return;
+	}
+	@autoreleasepool {
+		NSView *view = reinterpret_cast<NSView*>(_public->winId());
+		if (!view) {
+			return;
+		}
+		NSWindow *window = [view window];
+		if (!window) {
+			return;
+		}
+		if (_nativeWindow != window || _nativeView != view) {
+			setNativeWindow(window, view);
+		}
+		if (!_savedWindowState) {
+			_savedWindowOpaque = [window isOpaque];
+			_savedWindowBackgroundColor = [[window backgroundColor] retain];
+			_savedWindowState = true;
+		}
+		[window setOpaque:NO];
+		[window setBackgroundColor:[NSColor clearColor]];
+		if (CALayer *layer = [view layer]) {
+			[layer setOpaque:NO];
+		}
+		NSView *superview = [view superview];
+		if (!superview) {
+			return;
+		}
+		if (_glassView && [_glassView superview] != superview) {
+			[_glassView removeFromSuperview];
+			[_glassView release];
+			_glassView = nil;
+		}
+		if (!_glassView) {
+			_glassView = CreateLiquidGlassView([view frame]);
+		} else {
+			[_glassView setFrame:[view frame]];
+		}
+		if (_glassView && [_glassView superview] != superview) {
+			[superview addSubview:_glassView positioned:NSWindowBelow relativeTo:view];
+		}
+		updateLiquidGlassAppearance();
+	}
+}
+
+void MainWindow::Private::removeLiquidGlass() {
+	@autoreleasepool {
+		if (_glassView) {
+			[_glassView removeFromSuperview];
+			[_glassView release];
+			_glassView = nil;
+		}
+		if (_savedWindowState && _nativeWindow) {
+			[_nativeWindow setOpaque:_savedWindowOpaque];
+			if (_savedWindowBackgroundColor) {
+				[_nativeWindow setBackgroundColor:_savedWindowBackgroundColor];
+			}
+		}
+	}
+}
+
+void MainWindow::Private::updateLiquidGlassAppearance() {
+	if (!_glassView) {
+		return;
+	}
+	@autoreleasepool {
+		SyncLiquidGlassAppearance(_glassView);
+	}
+}
+
 void MainWindow::Private::initTouchBar(
 		NSWindow *window,
 		not_null<Window::Controller*> controller) {
@@ -390,6 +504,11 @@ void MainWindow::Private::initTouchBar(
 }
 
 MainWindow::Private::~Private() {
+	removeLiquidGlass();
+	if (_savedWindowBackgroundColor) {
+		[_savedWindowBackgroundColor release];
+		_savedWindowBackgroundColor = nil;
+	}
 	[_touchBar invalidate];
 	[_touchBar release];
 	_touchBar = nil;
@@ -408,6 +527,9 @@ MainWindow::Private::~Private() {
 MainWindow::MainWindow(not_null<Window::Controller*> controller)
 : Window::MainWindow(controller)
 , _private(std::make_unique<Private>(this)) {
+	if (AyuSettings::getInstance().liquidGlass()) {
+		setAttribute(Qt::WA_TranslucentBackground, true);
+	}
 	_hideAfterFullScreenTimer.setCallback([this] { hideAndDeactivate(); });
 }
 
@@ -446,6 +568,24 @@ void MainWindow::initHook() {
 	if (const auto title = titleWidget()) {
 		title->installEventFilter(this);
 	}
+	installEventFilter(this);
+	if (AyuSettings::getInstance().liquidGlass()) {
+		_private->applyLiquidGlass();
+	}
+	AyuSettings::getInstance().liquidGlassChanges(
+	) | rpl::on_next([this](bool enabled) {
+		setAttribute(Qt::WA_TranslucentBackground, enabled);
+		if (enabled) {
+			_private->applyLiquidGlass();
+		} else {
+			_private->removeLiquidGlass();
+		}
+		update();
+	}, lifetime());
+	style::PaletteChanged(
+	) | rpl::on_next([this] {
+		_private->updateLiquidGlassAppearance();
+	}, lifetime());
 	WindowTitleCustomizationChanges() | rpl::on_next([=] {
 		updateTitle();
 	}, lifetime());
@@ -597,7 +737,11 @@ void MainWindow::updateDockCounter() {
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *evt) {
 	QEvent::Type t = evt->type();
-	if (t == QEvent::ContextMenu
+	if (obj == this && (t == QEvent::Show || t == QEvent::WinIdChange)) {
+		if (AyuSettings::getInstance().liquidGlass()) {
+			_private->applyLiquidGlass();
+		}
+	} else if (t == QEvent::ContextMenu
 		&& obj == titleWidget()
 		&& sessionController()
 		&& !Core::App().passcodeLocked()) {
