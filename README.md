@@ -14,7 +14,7 @@
 
 [![Release](https://img.shields.io/github/v/release/zondaxxx/Fluida?style=for-the-badge&color=D6FA59&labelColor=111318&label=RELEASE)](https://github.com/zondaxxx/Fluida/releases/latest)
 [![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20(arm64)-85CBFF?style=for-the-badge&logo=apple&logoColor=white&labelColor=111318)](https://github.com/zondaxxx/Fluida/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/zondaxxx/Fluida/build-macos.yml?style=for-the-badge&labelColor=111318&label=BUILD)](https://github.com/zondaxxx/Fluida/actions/workflows/build-macos.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/zondaxxx/Fluida/build-macos.yml?branch=v1.0.0&style=for-the-badge&labelColor=111318&label=BUILD)](https://github.com/zondaxxx/Fluida/actions/workflows/build-macos.yml)
 [![License](https://img.shields.io/badge/License-GPL--3.0-B4A5FF?style=for-the-badge&labelColor=111318)](LICENSE)
 
 <br>
