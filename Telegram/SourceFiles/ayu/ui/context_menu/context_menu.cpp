@@ -24,6 +24,7 @@
 #include "base/random.h"
 #include "base/unixtime.h"
 #include "core/file_utilities.h"
+#include "core/version.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
@@ -294,7 +295,7 @@ void AddAyuGramActions(
 	const auto topicId = topic ? topic->rootId().bare : 0;
 
 	addCallback(Window::PeerMenuCallback::Args{
-		.text = u"AyuGram"_q,
+		.text = AppDisplayName.utf16(),
 		.handler = nullptr,
 		.icon = &st::menuIconGroupReactions,
 		.fillSubmenu = [=](not_null<Ui::PopupMenu*> menu) {

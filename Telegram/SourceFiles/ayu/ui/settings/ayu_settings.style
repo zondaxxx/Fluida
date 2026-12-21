@@ -11,6 +11,49 @@ using "ui/basic.style";
 using "ui/layers/layers.style";
 using "ui/widgets/widgets.style";
 using "info/info.style";
+using "ui/controls/userpic_button.style";
+
+fluidaSettingsTopBar: InfoTopBar(infoTopBar) {
+	title: FlatLabel(infoTopBarTitle) {
+		maxHeight: 30px;
+		style: TextStyle(defaultTextStyle) {
+			font: font(21px semibold);
+		}
+	}
+	titlePosition: point(20px, 13px);
+}
+fluidaAccountPhoto: UserpicButton(defaultUserpicButton) {
+	size: size(50px, 50px);
+	photoSize: 50px;
+}
+fluidaAccountHeight: 82px;
+fluidaAccountInset: 20px;
+fluidaAccountGap: 12px;
+fluidaAccountTextGap: 3px;
+fluidaAccountRadius: 12px;
+fluidaAccountArrow: 5px;
+fluidaAccountName: font(15px semibold);
+fluidaSearchRowHeight: 46px;
+fluidaSearchRowInset: 16px;
+fluidaSettingsQuery: InputField(defaultMultiSelectSearchField) {
+	textBg: filterInputInactiveBg;
+	textBgActive: filterInputActiveBg;
+	textMargins: margins(34px, 8px, 32px, 5px);
+	placeholderMargins: margins(0px, 0px, 0px, 0px);
+	border: 2px;
+	borderActive: 2px;
+	borderFg: filterInputInactiveBg;
+	borderFgActive: windowBgRipple;
+	borderRadius: 18px;
+	borderDenominator: 2;
+	heightMin: 35px;
+}
+fluidaQueryIcon: icon {{ "box_search-flip_horizontal", menuIconFg }};
+fluidaQueryClear: CrossButton(defaultMultiSelectSearchCancel) {
+	width: 35px;
+	height: 35px;
+	crossPosition: point(0px, 0px);
+}
 
 centeredBoxLabelStyle: TextStyle(boxLabelStyle) {
     font: font(13px);

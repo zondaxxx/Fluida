@@ -53,6 +53,7 @@ struct Data {
 	const not_null<Window::Controller*> controller;
 
 	base::weak_ptr<Main::Account> accountBeforeIntro;
+	bool creatingSession = false;
 
 	QString country;
 	QString phone;
@@ -116,6 +117,7 @@ public:
 	void setInnerFocus();
 
 	[[nodiscard]] rpl::producer<> showSettingsRequested() const;
+	[[nodiscard]] std::optional<QPoint> welcomeOrigin() const;
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -202,7 +204,8 @@ private:
 
 	object_ptr<Ui::FadeWrap<Ui::IconButton>> _back;
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _update = { nullptr };
-	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _settings;
+	object_ptr<Ui::FadeWrap<Ui::IconButton>> _settings;
+	object_ptr<Ui::LinkButton> _language;
 	object_ptr<Ui::FadeWrap<Ui::FlatLabel>> _testModeLabel = { nullptr };
 
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _next;

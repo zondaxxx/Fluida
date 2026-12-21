@@ -73,6 +73,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "boxes/abstract_box.h"
+#include "ui/power_saving.h"
 
 
 namespace HistoryView::Controls {
@@ -803,6 +804,7 @@ public:
 	void requestPaintProgress(float64 progress);
 	void prepareSendAnimation();
 	void startSendAnimation();
+	[[nodiscard]] Ui::RecordingSnapshot recordingSnapshot() const;
 	[[nodiscard]] rpl::producer<> stopRequests() const;
 	[[nodiscard]] bool trimSelected() const;
 	[[nodiscard]] bool applyTrimBeforeSend();
@@ -2017,6 +2019,14 @@ void ListenWrap::prepareSendAnimation() {
 	}
 }
 
+Ui::RecordingSnapshot ListenWrap::recordingSnapshot() const {
+	return {
+		.globalGeometry = _parent->mapToGlobal(_waveformBgFinalCenterRect),
+		.frame = _sendAnimationCache,
+		.capturedAt = crl::now(),
+	};
+}
+
 void ListenWrap::startSendAnimation() {
 	if (_sendAnimationCache.isNull()) {
 		return;
@@ -2541,11 +2551,21 @@ void VoiceRecordBar::updateMessageGeometry() {
 		: textWidth;
 	const auto countLines = std::ceil((float)textWidth / width);
 	const auto textHeight = _message.minHeight() * countLines;
+	const auto spare = right - left - width - st::historyRecordTextLeft;
+	const auto showLevels = _send->circular()
+		&& !_recordingVideo
+		&& spare > st::historyRecordCancelButtonWidth;
+	_levelsRect = showLevels
+		? myrtlrect(left, 0, spare, height())
+		: QRect();
 	_messageRect = QRect(
-		left + (right - left - width) / 2,
+		showLevels ? right - width : left + (right - left - width) / 2,
 		(height() - textHeight) / 2,
 		width,
 		textHeight);
+	if (showLevels) {
+		_messageRect = myrtlrect(_messageRect);
+	}
 }
 
 void VoiceRecordBar::updateLockGeometry() {
@@ -2855,6 +2875,7 @@ void VoiceRecordBar::prepareOnSendPress() {
 	_recordingTipRequire = crl::now();
 	_recordingTipRefused = false;
 	_recordingVideo = (_send->type() == Ui::SendButton::Type::Round);
+	updateMessageGeometry();
 	_fullRecord = false;
 	_ttlButton = nullptr;
 	clearResumeState();
@@ -3317,6 +3338,11 @@ void VoiceRecordBar::checkTipRequired() {
 
 void VoiceRecordBar::recordUpdated(quint16 level, int samples) {
 	_level->requestPaintLevel(level);
+	if (!_levelsRect.isEmpty()) {
+		std::move(_levels.begin() + 1, _levels.end(), _levels.begin());
+		_levels.back() = level;
+		update(_levelsRect);
+	}
 	const auto resumedSamples = std::max(0, samples - _resumeRawSamples);
 	const auto totalSamples = _resumePrefixSamples + resumedSamples;
 	_recordingSamples = totalSamples;
@@ -3348,13 +3374,14 @@ void VoiceRecordBar::stop(bool send) {
 		return;
 	}
 	const auto ttlBeforeHide = peekTTLState();
-	auto disappearanceCallback = [=] {
+	const auto snapshot = (send && !ttlBeforeHide)
+		? recordingSnapshot()
+		: Ui::RecordingSnapshot();
+	visibilityAnimate(false, [=] {
 		hide();
-
 		const auto type = send ? StopType::Send : StopType::Cancel;
-		stopRecording(type, ttlBeforeHide);
-	};
-	visibilityAnimate(false, std::move(disappearanceCallback));
+		stopRecording(type, ttlBeforeHide, snapshot);
+	});
 }
 
 void VoiceRecordBar::finish() {
@@ -3364,6 +3391,7 @@ void VoiceRecordBar::finish() {
 	_inField = false;
 	_redCircleProgress = 0.;
 	_recordingSamples = 0;
+	_levels.fill(0);
 	_paused = false;
 
 	_showAnimation.stop();
@@ -3473,7 +3501,46 @@ Ui::RoundVideoResult VoiceRecordBar::mergeWithResumePrefix(
 	};
 }
 
-void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
+Ui::RecordingSnapshot VoiceRecordBar::recordingSnapshot() const {
+	if (!_send->circular()
+		|| anim::Disabled()
+		|| PowerSaving::On(PowerSaving::kAnimations)
+		|| PowerSaving::On(PowerSaving::kChatEffects)) {
+		return {};
+	} else if (_videoRecorder) {
+		const auto [area, frame] = _videoRecorder->recordingSnapshot();
+		return { area, frame, crl::now() };
+	} else if (_recordingVideo) {
+		return {};
+	} else if (_listen) {
+		return _listen->recordingSnapshot();
+	}
+	const auto area = levelsGeometry();
+	if (area.isEmpty() || _lock->isStopState()) {
+		return {};
+	}
+	const auto ratio = style::DevicePixelRatio();
+	auto frame = QImage(
+		area.size() * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	frame.setDevicePixelRatio(ratio);
+	frame.fill(Qt::transparent);
+	{
+		auto p = QPainter(&frame);
+		p.translate(-area.topLeft());
+		drawLevels(p);
+	}
+	return {
+		.globalGeometry = mapToGlobal(area),
+		.frame = std::move(frame),
+		.capturedAt = crl::now(),
+	};
+}
+
+void VoiceRecordBar::stopRecording(
+		StopType type,
+		bool ttlBeforeHide,
+		Ui::RecordingSnapshot snapshot) {
 	using namespace ::Media::Capture;
 	if (type == StopType::Cancel) {
 		clearResumeState();
@@ -3558,11 +3625,17 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			}));
 		}
 	} else if (type == StopType::Send) {
+		const auto peer = currentPeer();
+		const auto sendToPeer = [=](VoiceToSend data) {
+			if (currentPeer() == peer) {
+				_sendVoiceRequests.fire(std::move(data));
+			}
+		};
 		if (_videoRecorder) {
 			const auto weak = base::make_weak(this);
 			_videoRecorder->hide([=](Ui::RoundVideoResult data) {
 				crl::on_main([=, data = std::move(data)]() mutable {
-					if (weak) {
+					if (weak && currentPeer() == peer) {
 						window()->raise();
 						window()->activateWindow();
 						const auto options = Api::SendOptions{
@@ -3572,12 +3645,13 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 						};
 						auto send = crl::guard(this, [=](
 								Fn<void()> &&close) {
-							_sendVoiceRequests.fire({
+							sendToPeer({
 								.bytes = data.content,
 								//.waveform = {},
 								.duration = data.duration,
 								.options = options,
 								.video = true,
+								.snapshot = snapshot,
 							});
 							close();
 						});
@@ -3595,6 +3669,9 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			});
 		}
 		instance()->stop(crl::guard(this, [=](Result &&data) {
+			if (currentPeer() != peer) {
+				return;
+			}
 			_pausedRawDuration = 0;
 			auto combined = mergeWithResumePrefix(
 				ToRoundVideoResult(std::move(data)));
@@ -3615,11 +3692,12 @@ void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 			};
 			const auto voice = _data;
 			auto send = crl::guard(this, [=](Fn<void()> &&close) {
-				_sendVoiceRequests.fire({
+				sendToPeer({
 					.bytes = voice.content,
 					.waveform = voice.waveform,
 					.duration = voice.duration,
 					.options = options,
+					.snapshot = snapshot,
 				});
 				close();
 			});
@@ -3643,6 +3721,18 @@ void VoiceRecordBar::paintEvent(QPaintEvent *e) {
 	}
 	if (_backgroundRect) {
 		_backgroundRect->paint(p, rect());
+	} else if (_send->circular() && !_listen) {
+		auto hq = PainterHighQualityEnabler(p);
+		const auto side = st::historySendRight;
+		const auto inset = st::historyAttach.rippleAreaPosition.y();
+		const auto end = _send->width() + st::fluidaComposeGap;
+		const auto radius = st::historyAttach.rippleAreaSize / 2.;
+		p.setPen(Qt::NoPen);
+		p.setBrush(_st.bg);
+		p.drawRoundedRect(
+			myrtlrect(rect().adjusted(side, inset, -side - end, -inset)),
+			radius,
+			radius);
 	} else {
 		p.fillRect(e->rect(), _st.bg);
 	}
@@ -3657,6 +3747,9 @@ void VoiceRecordBar::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	const auto &region = e->region();
+	if (!_levelsRect.isEmpty() && region.intersects(_levelsRect)) {
+		drawLevels(p);
+	}
 	if (region.intersects(_messageRect)) {
 		// The message should be painted first to avoid flickering.
 		drawMessage(p, activeAnimationRatio());
@@ -3668,6 +3761,38 @@ void VoiceRecordBar::paintEvent(QPaintEvent *e) {
 		// Should be the last to be drawn.
 		drawRedCircle(p);
 	}
+}
+
+QRect VoiceRecordBar::levelsGeometry() const {
+	const auto step = st::historyRecordWaveformBar + st::msgWaveformSkip;
+	const auto count = std::min(int(_levels.size()), _levelsRect.width() / step);
+	const auto width = count * step;
+	return QRect(
+		_levelsRect.x() + (_levelsRect.width() - width) / 2,
+		_centerY - st::msgWaveformMax / 2,
+		width,
+		st::msgWaveformMax);
+}
+
+void VoiceRecordBar::drawLevels(QPainter &p) const {
+	const auto bar = st::historyRecordWaveformBar;
+	const auto step = bar + st::msgWaveformSkip;
+	const auto area = levelsGeometry();
+	const auto count = area.width() / step;
+	const auto x = area.x();
+	const auto gain = st::msgWaveformMax - st::msgWaveformMin;
+	auto hq = PainterHighQualityEnabler(p);
+	p.save();
+	p.setOpacity(p.opacity() * (1. - _lock->lockToStopProgress()));
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::activeButtonBg);
+	for (auto i = 0; i < count; ++i) {
+		const auto level = _levels[_levels.size() - count + i];
+		const auto height = st::msgWaveformMin + gain * std::min(level / 1800., 1.);
+		const auto bounds = QRectF(x + i * step, _centerY - height / 2, bar, height);
+		p.drawRoundedRect(bounds, bar / 2., bar / 2.);
+	}
+	p.restore();
 }
 
 void VoiceRecordBar::drawDuration(QPainter &p) {
@@ -3741,7 +3866,12 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 		}
 		const auto data = _data;
 		const auto video = _recordingVideo;
+		const auto peer = currentPeer();
 		auto send = crl::guard(this, [=](Fn<void()> &&close) {
+			if (*deleted || *outdated || currentPeer() != peer) {
+				close();
+				return;
+			}
 			_sendVoiceRequests.fire({
 				.bytes = data.content,
 				.waveform = data.waveform,
@@ -3750,6 +3880,9 @@ void VoiceRecordBar::requestToSendWithOptions(Api::SendOptions options) {
 				.video = video,
 				.videoSource = data.videoSource,
 				.outdated = [=] { return *deleted || *outdated; },
+				.snapshot = (options.scheduled || options.ttlSeconds)
+					? Ui::RecordingSnapshot()
+					: recordingSnapshot(),
 			});
 			close();
 		});

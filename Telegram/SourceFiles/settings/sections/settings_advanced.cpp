@@ -83,6 +83,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <ksandbox.h>
 
+// AyuGram includes
+#include "ayu/ui/fluida_text.h"
+
+
 namespace Settings {
 namespace {
 
@@ -713,7 +717,7 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 
 		const auto autostart = builder.addCheckbox({
 			.id = u"advanced/autostart"_q,
-			.title = tr::lng_settings_auto_start(),
+			.title = tr::lng_settings_auto_start(Ayu::Fluida::WithAppName),
 			.checked = cAutoStart(),
 			.keywords = { u"autostart"_q, u"startup"_q, u"boot"_q },
 		});
@@ -768,7 +772,8 @@ void BuildSystemIntegrationSection(SectionBuilder &builder) {
 				if (controller->session().domain().local().hasLocalPasscode()) {
 					minimized->setChecked(false);
 					controller->show(Ui::MakeInformBox(
-						tr::lng_error_start_minimized_passcoded()));
+						tr::lng_error_start_minimized_passcoded(
+							Ayu::Fluida::WithAppName)));
 				} else {
 					cSetStartMinimized(checked);
 					Local::writeSettings();
@@ -1852,7 +1857,7 @@ void SetupSystemIntegrationContent(
 		};
 
 		const auto autostart = addCheckbox(
-			tr::lng_settings_auto_start(),
+			tr::lng_settings_auto_start(Ayu::Fluida::WithAppName),
 			cAutoStart());
 		const auto minimized = addSlidingCheckbox(
 			tr::lng_settings_start_min(),
@@ -1894,7 +1899,8 @@ void SetupSystemIntegrationContent(
 			if (controller->session().domain().local().hasLocalPasscode()) {
 				minimized->entity()->setChecked(false);
 				controller->show(Ui::MakeInformBox(
-					tr::lng_error_start_minimized_passcoded()));
+					tr::lng_error_start_minimized_passcoded(
+						Ayu::Fluida::WithAppName)));
 			} else {
 				cSetStartMinimized(checked);
 				Local::writeSettings();

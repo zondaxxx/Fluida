@@ -9,14 +9,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #ifdef Q_OS_MACOS
 
+#include "base/basic_types.h"
+
 #include <QtCore/QSize>
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0) && !defined DESKTOP_APP_DISABLE_PRIVATE_QT_API
 
 class QRhi;
+class QRhiRenderTarget;
 class QRhiTexture;
 
 namespace Media::View {
+
+void DiscardIdleMetalFrame(
+	not_null<QRhi*> rhi,
+	not_null<QRhiRenderTarget*> target,
+	Fn<bool()> stillIdle);
 
 class MetalTextureCache final {
 public:

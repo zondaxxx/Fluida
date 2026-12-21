@@ -40,9 +40,16 @@ public:
 		not_null<Ui::RpWidget*> parent,
 		not_null<SessionController*> session);
 	~FiltersMenu();
+	[[nodiscard]] bool hasNavigation() const;
 
 private:
 	void setup();
+	void setupNavigation();
+	void showFolders(
+		not_null<Ui::RpWidget*> button,
+		Fn<void(FilterId)> chosen);
+	void setupFilterEvents(not_null<Ui::RpWidget*> button, FilterId id);
+	void setupMenuButton();
 	void refresh();
 	void setupList();
 	void updateFavorite();
@@ -75,6 +82,7 @@ private:
 	void setupDragAndDrop();
 
 	const not_null<SessionController*> _session;
+	const bool _navigation;
 	const not_null<Ui::RpWidget*> _parent;
 	Ui::RpWidget _outer;
 	Ui::SideBarButton _menu;
@@ -96,6 +104,7 @@ private:
 	Api::RemoveComplexChatFilter _removeApi;
 
 	base::unique_qptr<Ui::PopupMenu> _popupMenu;
+	base::unique_qptr<Ui::PopupMenu> _foldersMenu;
 	struct {
 		base::Timer timer;
 		FilterId filterId = FilterId(-1);

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "core/application.h"
 #include "core/sandbox.h"
+#include "core/version.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "window/main_window.h"
@@ -185,7 +186,7 @@ void SendKeySequence(
 		objectForInfoDictionaryKey:@"CFBundleName"];
 	return [name isKindOfClass:[NSString class]]
 		? QString::fromNSString(name)
-		: u"AyuGram"_q;
+		: AppDisplayName.utf16();
 }
 
 void ForceDisabled(QAction *action, bool disabled) {
@@ -287,7 +288,9 @@ void Manager::retranslate() {
 		_newChannel->setText(tr::lng_mac_menu_new_channel(tr::now));
 	}
 	if (_showTelegram) {
-		_showTelegram->setText(tr::lng_mac_menu_show(tr::now));
+		_showTelegram->setText(tr::lng_mac_menu_show(tr::now).replace(
+			u"Telegram"_q,
+			BundleApplicationName()));
 	}
 	if (_fullScreen) {
 		_fullScreen->setText(tr::lng_mac_menu_fullscreen(tr::now));
@@ -492,7 +495,7 @@ void Manager::buildAppleMenu(QMenu *main) {
 			});
 		};
 		_about = main->addAction(
-			u"About AyuGram"_q,
+			u"About "_q + BundleApplicationName(),
 			std::move(callback));
 		_about->setMenuRole(QAction::AboutQtRole);
 	}
@@ -783,7 +786,7 @@ void Manager::buildWindowMenu(QMenu *window) {
 	}
 	window->addSeparator();
 	_showTelegram = window->addAction(
-		u"Show Telegram"_q,
+		u"Show "_q + BundleApplicationName(),
 		receiver,
 		[this] {
 			if (const auto w = resolveActiveWindow()) {
@@ -795,7 +798,7 @@ void Manager::buildWindowMenu(QMenu *window) {
 }
 
 void Manager::buildMenu() {
-	buildAppleMenu(_menuBar->addMenu(u"AyuGram"_q));
+	buildAppleMenu(_menuBar->addMenu(BundleApplicationName()));
 	_file = _menuBar->addMenu(u"File"_q);
 	buildFileMenu(_file);
 	_edit = _menuBar->addMenu(u"Edit"_q);

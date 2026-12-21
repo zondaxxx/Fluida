@@ -8,6 +8,10 @@
 
 #include "lang_auto.h"
 #include "api/api_news_feed.h"
+#include "ayu/ui/ayu_logo.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/settings/fluida_picker.h"
+#include "ayu/ui/liquid_glass.h"
 #include "ayu/ui/boxes/font_selector.h"
 #include "ayu/ui/components/avatar_corners_preview.h"
 #include "ayu/ui/components/icon_picker.h"
@@ -16,11 +20,15 @@
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_ui_settings.h"
+#include "core/application.h"
+#include "core/core_settings.h"
+#include "core/version.h"
 #include "inline_bots/bot_attach_web_view.h"
 #include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/vertical_layout.h"
@@ -52,6 +60,71 @@ bool HasDrawerBots(not_null<Window::SessionController*> controller) {
 		return true;
 	}
 	return false;
+}
+
+void BuildFluida(SectionBuilder &builder, AyuSectionBuilder &ayu) {
+	builder.add([](const WidgetContext &ctx) {
+		auto widget = object_ptr<Ui::RpWidget>(ctx.container);
+		SetupFluidaPicker(widget.data(), &ctx.controller->window());
+		return SectionBuilder::WidgetToAdd{
+			.widget = std::move(widget),
+			.margin = st::settingsButtonNoIcon.padding,
+		};
+	}, [] {
+		return SearchEntry{
+			.id = u"ayu/fluida"_q,
+			.title = u"Fluida"_q,
+			.keywords = { u"Mono"_q, u"Liquid Glass"_q, u"Doodles"_q },
+		};
+	});
+	builder.addSubsectionTitle(tr::lng_fluida_channel_reading());
+	ayu.addToggle({
+		.id = u"ayu/fluidaPostPaging"_q,
+		.title = tr::lng_fluida_post_paging(),
+		.getter = [] { return Ayu::Fluida::PostPagingEnabled(); },
+		.setter = [](bool enabled) { Ayu::Fluida::SetPostPagingEnabled(enabled); },
+	});
+	ayu.addToggle({
+		.id = u"ayu/fluidaPullChannel"_q,
+		.title = tr::lng_settings_pull_to_next_channel(),
+		.getter = [] { return Core::App().settings().pullToNextChannel(); },
+		.setter = [](bool enabled) {
+			Core::App().settings().setPullToNextChannel(enabled);
+			Core::App().saveSettingsDelayed();
+		},
+	});
+	builder.addSkip();
+	ayu.addToggle({
+		.id = u"ayu/fluidaSendSound"_q,
+		.title = tr::lng_fluida_sent_sound(),
+		.getter = [] {
+			return Core::App().settings().readPref<bool>(
+				"fluida-send-sound"_cs,
+				false);
+		},
+		.setter = [](bool enabled) {
+			Core::App().settings().writePref<bool>(
+				"fluida-send-sound"_cs,
+				enabled);
+		},
+	});
+	ayu.addToggle({
+		.id = u"ayu/fluidaProfileCard"_q,
+		.title = tr::lng_fluida_profile_card(),
+		.getter = [] { return Ayu::Fluida::ProfileCardEnabled(); },
+		.setter = [](bool enabled) { Ayu::Fluida::SetProfileCardEnabled(enabled); },
+	});
+	ayu.addToggle({
+		.id = u"ayu/fluidaProfileBadge"_q,
+		.title = tr::lng_fluida_badge_toggle(),
+		.getter = [] { return Ayu::Fluida::ProfileBadgeEnabled(); },
+		.setter = [](bool enabled) { Ayu::Fluida::SetProfileBadgeEnabled(enabled); },
+		.shown = rpl::single(rpl::empty) | rpl::then(
+			Ayu::Fluida::ProfileChanges()
+		) | rpl::map([] { return Ayu::Fluida::ProfileCardEnabled(); }),
+	});
+	builder.addDividerText(tr::lng_fluida_badge_about());
+	builder.addSkip();
 }
 
 void BuildAppIcon(SectionBuilder &builder, AyuSectionBuilder &ayu) {
@@ -188,6 +261,102 @@ void BuildAvatarCorners(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSkip();
 }
 
+#if defined Q_OS_WIN || defined Q_OS_MAC
+void BuildLiquidGlass(SectionBuilder &builder, AyuSectionBuilder &ayu) {
+	const auto settings = &AyuSettings::getInstance();
+	if (const auto toggle = builder.addButton({
+			.id = u"ayu/liquidGlass"_q,
+			.title = tr::lng_fluida_glass_panels(),
+			.st = &st::settingsButtonNoIcon,
+			.toggled = settings->liquidGlassValue(),
+		})) {
+		toggle->toggledValue() | rpl::on_next([=](bool enabled) {
+			settings->setLiquidGlass(enabled);
+		}, toggle->lifetime());
+	}
+	builder.scope([&] {
+		auto sample = static_cast<Ayu::GlassStyle*>(nullptr);
+		const auto current = Ayu::CurrentGlassStyle();
+		const auto preview = builder.add([&](const WidgetContext &ctx) {
+			const auto controller = ctx.controller;
+			auto widget = object_ptr<Ui::RpWidget>(ctx.container);
+			const auto raw = widget.data();
+			raw->setFixedHeight(st::defaultDialogRow.height);
+			sample = raw->lifetime().make_state<Ayu::GlassStyle>(current);
+			raw->paintOn([=](QPainter &p) {
+				Ayu::PaintGlassBar(
+					p,
+					controller,
+					raw->rect(),
+					QPoint(),
+					st::windowBg->c,
+					nullptr,
+					sample);
+				const auto name = AppDisplayName.utf16();
+				const auto size = st::glassPreviewIcon;
+				const auto gap = st::glassPreviewGap;
+				const auto width = st::semiboldFont->width(name);
+				const auto x = (raw->width() - width - gap - size) / 2;
+				const auto y = (raw->height() - size) / 2;
+				p.setRenderHint(QPainter::SmoothPixmapTransform);
+				p.drawImage(QRect(x, y, size, size), AyuAssets::currentAppLogo());
+				p.setFont(st::semiboldFont);
+				p.setPen(st::windowFg);
+				p.drawText(
+					QRect(x + size + gap, y, width, size),
+					Qt::AlignCenter,
+					name);
+			});
+			return SectionBuilder::WidgetToAdd{ .widget = std::move(widget) };
+		});
+		const auto add = [&](
+				QString id,
+				rpl::producer<QString> title,
+				int Ayu::GlassStyle::*field,
+				void (AyuSettings::*setter)(int)) {
+			const auto update = [=](int value) {
+				sample->*field = value;
+				preview->update();
+			};
+			ayu.addSlider({
+				.id = std::move(id),
+				.title = std::move(title),
+				.steps = 101,
+				.current = current.*field,
+				.onChanged = update,
+				.onFinalChanged = [=](int value) {
+					update(value);
+					(settings->*setter)(value);
+				},
+				.formatLabel = [](int value) {
+					return QString::number(value) + u'%';
+				},
+			});
+		};
+		add(u"ayu/glassTransparency"_q,
+			tr::ayu_GlassTransparency(),
+			&Ayu::GlassStyle::transparency,
+			&AyuSettings::setGlassTransparency);
+		add(u"ayu/glassBlur"_q,
+			tr::ayu_GlassBlur(),
+			&Ayu::GlassStyle::blur,
+			&AyuSettings::setGlassBlur);
+		add(u"ayu/glassRoundness"_q,
+			tr::ayu_GlassRoundness(),
+			&Ayu::GlassStyle::roundness,
+			&AyuSettings::setGlassRoundness);
+		add(u"ayu/glassSpacing"_q,
+			tr::ayu_GlassSpacing(),
+			&Ayu::GlassStyle::spacing,
+			&AyuSettings::setGlassSpacing);
+		add(u"ayu/glassHighlights"_q,
+			tr::ayu_GlassHighlights(),
+			&Ayu::GlassStyle::highlights,
+			&AyuSettings::setGlassHighlights);
+	}, settings->liquidGlassValue());
+}
+#endif // Q_OS_WIN || Q_OS_MAC
+
 void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	const auto settings = &AyuSettings::getInstance();
 
@@ -213,14 +382,6 @@ void BuildAppearance(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		.getter = &AyuSettings::hidePremiumStatuses,
 		.setter = &AyuSettings::setHidePremiumStatuses,
 	});
-#ifdef Q_OS_MAC
-	ayu.addSettingToggle({
-		.id = u"ayu/liquidGlass"_q,
-		.title = rpl::single(u"Liquid Glass"_q),
-		.getter = &AyuSettings::liquidGlass,
-		.setter = &AyuSettings::setLiquidGlass,
-	});
-#endif // Q_OS_MAC
 
 	const auto controller = builder.controller();
 	builder.addButton({
@@ -414,6 +575,11 @@ const auto kMeta = BuildHelper({
 	auto ayu = AyuSectionBuilder(builder);
 
 	builder.addSkip();
+	BuildFluida(builder, ayu);
+#if defined Q_OS_WIN || defined Q_OS_MAC
+	BuildLiquidGlass(builder, ayu);
+#endif // Q_OS_WIN || Q_OS_MAC
+	ayu.addSectionDivider();
 	BuildAppIcon(builder, ayu);
 	BuildAvatarCorners(builder, ayu);
 	BuildAppearance(builder, ayu);

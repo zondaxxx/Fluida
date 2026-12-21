@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/fluida">
+        <file alias="Doodles.png">../../art/fluida/Doodles.png</file>
+        <file alias="Mono.png">../../art/fluida/Mono.png</file>
+        <file alias="Mountains.png">../../art/fluida/Mountains.png</file>
+        <file alias="sent.mp3">../../art/fluida/sent.mp3</file>
+    </qresource>
+</RCC>

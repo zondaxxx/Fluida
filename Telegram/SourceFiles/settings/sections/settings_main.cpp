@@ -43,8 +43,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
+#include "mainwindow.h"
 #include "menu/menu_checked_action.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
+#include "settings/sections/settings_active_sessions.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_business.h"
 #include "settings/sections/settings_calls.h"
@@ -61,6 +63,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/settings_faq_suggestions.h"
 #include "settings/settings_power_saving.h"
 #include "settings/settings_scale_preview.h"
+#include "settings/settings_search.h"
 #include "storage/localstorage.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/peer_qr_box.h"
@@ -74,11 +77,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/menu/menu_item_base.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/continuous_sliders.h"
+#include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/basic_click_handlers.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
+#include "ui/search_field_controller.h"
 #include "ui/vertical_list.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
@@ -94,7 +99,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 
 // AyuGram includes
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/fluida_page.h"
 #include "ayu/ui/settings/settings_main.h"
+#include "ayu/ui/settings/settings_appearance.h"
+#include "ayu/ui/settings/settings_ayu.h"
+#include "ayu/ui/settings/settings_filters.h"
+#include "ayu/ui/settings/settings_general.h"
+#include "ayu/ui/settings/settings_other.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
 
@@ -105,6 +117,29 @@ namespace {
 using namespace Builder;
 
 constexpr auto kSugValidatePhone = "VALIDATE_PHONE_NUMBER"_cs;
+
+void SetupProfilePhoto(
+		not_null<Ui::UserpicButton*> photo,
+		not_null<UserData*> user) {
+	photo->setVideoAllowed(true);
+	photo->switchChangePhotoOverlay(user->isSelf(), [=](
+			Ui::UserpicButton::ChosenImage chosen) {
+		auto &image = chosen.image;
+		photo->showCustom(base::duplicate(image));
+		const auto isMarkup = (chosen.markup.documentId != 0);
+		user->session().api().peerPhoto().upload(
+			user,
+			{
+				.image = std::move(image),
+				.markupDocumentId = chosen.markup.documentId,
+				.markupColors = chosen.markup.colors,
+				.video = std::move(chosen.video),
+			});
+		if (!isMarkup) {
+			photo->showUploadProgress();
+		}
+	});
+}
 
 class Cover final : public Ui::FixedHeightWidget {
 public:
@@ -213,25 +248,6 @@ Cover::Cover(
 
 	initViewers();
 	setupChildGeometry();
-
-	_userpic->setVideoAllowed(true);
-	_userpic->switchChangePhotoOverlay(_user->isSelf(), [=](
-			Ui::UserpicButton::ChosenImage chosen) {
-		auto &image = chosen.image;
-		_userpic->showCustom(base::duplicate(image));
-		const auto isMarkup = (chosen.markup.documentId != 0);
-		_user->session().api().peerPhoto().upload(
-			_user,
-			{
-				.image = std::move(image),
-				.markupDocumentId = chosen.markup.documentId,
-				.markupColors = chosen.markup.colors,
-				.video = std::move(chosen.video),
-			});
-		if (!isMarkup) {
-			_userpic->showUploadProgress();
-		}
-	});
 
 	_badge.setPremiumClickCallback([=] {
 		_emojiStatusPanel.show(
@@ -392,49 +408,84 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	const auto session = builder.session();
 	const auto controller = builder.controller();
 	const auto showOther = builder.showOther();
+	const auto addSection = [&](SectionBuilder::SectionArgs args) {
+		const auto target = args.targetSection;
+		Ayu::Fluida::BindSettingsButton(
+			builder.addSectionButton(std::move(args)),
+			target);
+	};
 
-	builder.addSectionButton({
-		.title = tr::ayu_AyuPreferences(),
-		.targetSection = AyuMain::Id(),
-		.icon = { &st::menuIconPremium },
-		.keywords = { u"ayu"_q },
-	});
-	builder.addSkip();
-	builder.addDivider();
-	builder.addSkip();
-
-	if (!session->supportMode()) {
-		builder.addButton({
-			.title = tr::lng_settings_my_account(),
-			.icon = { &st::menuIconProfile },
-			.onClick = [=] {
-				controller->showSection(
-					Info::Stories::MakeMyProfile(session->user()));
-			},
-			.keywords = { u"profile"_q, u"edit"_q, u"information"_q },
+	const auto fluida = Ayu::Fluida::Enabled();
+	if (fluida) {
+		addSection({
+			.title = tr::ayu_CategoryGeneral(),
+			.targetSection = AyuGeneral::Id(),
+			.icon = { &st::menuIconManage },
 		});
+	} else {
+		addSection({
+			.title = tr::ayu_CategoryAppearance() | rpl::map([](const QString &title) {
+				return title + u" · Fluida"_q;
+			}),
+			.targetSection = AyuAppearance::Id(),
+			.icon = { &st::menuIconPalette },
+			.keywords = { u"Mono"_q, u"Liquid Glass"_q },
+		});
+		addSection({
+			.title = tr::ayu_AyuPreferences(),
+			.targetSection = AyuMain::Id(),
+			.icon = { &st::menuIconPremium },
+			.keywords = { u"ayu"_q },
+		});
+		builder.addSkip();
+		builder.addDivider();
+		builder.addSkip();
+
+		if (!session->supportMode()) {
+			builder.addButton({
+				.title = tr::lng_settings_my_account(),
+				.icon = { &st::menuIconProfile },
+				.onClick = [=] {
+					controller->showSection(
+						Info::Stories::MakeMyProfile(session->user()));
+				},
+				.keywords = { u"profile"_q, u"edit"_q, u"information"_q },
+			});
+		}
 	}
 
-	builder.addSectionButton({
+	addSection({
 		.title = tr::lng_settings_section_notify(),
 		.targetSection = NotificationsId(),
 		.icon = { &st::menuIconNotifications },
 		.keywords = { u"alerts"_q, u"sounds"_q, u"badge"_q },
 	});
 
-	builder.addSectionButton({
+	addSection({
 		.title = tr::lng_settings_section_privacy(),
 		.targetSection = PrivacySecurityId(),
 		.icon = { &st::menuIconLock },
 		.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
 	});
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_chat_settings(),
-		.targetSection = ChatId(),
-		.icon = { &st::menuIconChatBubble },
-		.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
-	});
+	const auto chats = [&] {
+		addSection({
+			.title = tr::lng_settings_section_chat_settings(),
+			.targetSection = ChatId(),
+			.icon = { &st::menuIconChatBubble },
+			.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
+		});
+	};
+	if (fluida) {
+		addSection({
+			.title = tr::ayu_CategoryAppearance(),
+			.targetSection = AyuAppearance::Id(),
+			.icon = { &st::menuIconPalette },
+			.keywords = { u"Mono"_q, u"Liquid Glass"_q },
+		});
+	} else {
+		chats();
+	}
 
 	{ // Folders
 		const auto preload = [=] {
@@ -461,23 +512,74 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			preload();
 		}
 
-		builder.addButton({
+		const auto folders = builder.addButton({
 			.title = tr::lng_settings_section_filters(),
 			.icon = { &st::menuIconShowInFolder },
 			.onClick = [=] { showOther(FoldersId()); },
 			.keywords = { u"filters"_q, u"tabs"_q },
 			.shown = std::move(shownProducer),
 		});
+		Ayu::Fluida::BindSettingsButton(folders, FoldersId());
 	}
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_advanced(),
+	addSection({
+		.title = fluida
+			? tr::lng_settings_data_storage()
+			: tr::lng_settings_advanced(),
 		.targetSection = AdvancedId(),
-		.icon = { &st::menuIconManage },
+		.icon = { fluida ? &st::menuIconStorage : &st::menuIconManage },
 		.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
 	});
 
-	builder.addSectionButton({
+	if (fluida) {
+		addSection({
+			.title = tr::lng_settings_show_sessions(),
+			.targetSection = SessionsId(),
+			.icon = { &st::menuIconDevices },
+		});
+	}
+
+	const auto language = [&] {
+		builder.addButton({
+			.id = u"main/language"_q,
+			.title = tr::lng_settings_language(),
+			.icon = { &st::menuIconTranslate },
+			.label = rpl::single(
+				Lang::GetInstance().id()
+			) | rpl::then(
+				Lang::GetInstance().idChanges()
+			) | rpl::map([] { return Lang::GetInstance().nativeName(); }),
+			.onClick = [=] {
+				static auto Guard = base::binary_guard();
+				Guard = LanguageBox::Show(controller);
+			},
+			.keywords = { u"translate"_q, u"localization"_q, u"language"_q },
+		});
+	};
+	if (fluida) {
+		language();
+		builder.addSkip();
+		builder.addDivider();
+		builder.addSkip();
+		chats();
+		addSection({
+			.title = tr::ayu_CategoryGhostMode(),
+			.targetSection = AyuGhost::Id(),
+			.icon = { &st::menuIconGroupReactions },
+		});
+		addSection({
+			.title = tr::ayu_CategoryFilters(),
+			.targetSection = AyuFilters::Id(),
+			.icon = { &st::menuIconTagFilter },
+		});
+		addSection({
+			.title = tr::ayu_CategoryOther(),
+			.targetSection = AyuOther::Id(),
+			.icon = { &st::menuIconFave },
+		});
+	}
+
+	addSection({
 		.title = tr::lng_settings_section_devices(),
 		.targetSection = CallsId(),
 		.icon = { &st::menuIconUnmute },
@@ -493,22 +595,9 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		},
 		.keywords = { u"battery"_q, u"animations"_q, u"power"_q, u"saving"_q },
 	});
-
-	builder.addButton({
-		.id = u"main/language"_q,
-		.title = tr::lng_settings_language(),
-		.icon = { &st::menuIconTranslate },
-		.label = rpl::single(
-			Lang::GetInstance().id()
-		) | rpl::then(
-			Lang::GetInstance().idChanges()
-		) | rpl::map([] { return Lang::GetInstance().nativeName(); }),
-		.onClick = [=] {
-			static auto Guard = base::binary_guard();
-			Guard = LanguageBox::Show(controller);
-		},
-		.keywords = { u"translate"_q, u"localization"_q, u"language"_q },
-	});
+	if (!fluida) {
+		language();
+	}
 }
 
 void BuildInterfaceScale(SectionBuilder &builder) {
@@ -707,6 +796,9 @@ public:
 	[[nodiscard]] rpl::producer<QString> title() override;
 
 	void fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) override;
+	base::weak_qptr<Ui::RpWidget> createPinnedToTop(
+		not_null<QWidget*> parent) override;
+	void setInnerFocus() override;
 	void showFinished() override;
 
 protected:
@@ -716,6 +808,10 @@ private:
 	void setupContent();
 
 	QPointer<Ui::UserpicButton> _userpic;
+	QPointer<Ui::InputField> _searchField;
+	Ui::VerticalLayout *_layout = nullptr;
+	Ui::SlideWrap<Ui::VerticalLayout> *_categories = nullptr;
+	Ui::SlideWrap<Search> *_results = nullptr;
 
 };
 
@@ -731,6 +827,11 @@ rpl::producer<QString> Main::title() {
 }
 
 void Main::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
+	if (_categories) {
+		addAction(tr::lng_main_menu(tr::now), [=] {
+			controller()->widget()->showMainMenu();
+		}, &st::menuIconToMainMenu);
+	}
 	const auto &list = Core::App().domain().accounts();
 	if (list.size() < Core::App().domain().maxAccounts()) {
 		addAction(tr::lng_menu_add_account(tr::now), [=] {
@@ -739,10 +840,22 @@ void Main::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 		}, &st::menuIconAddAccount);
 	}
 	if (!controller()->session().supportMode()) {
+		if (_categories) {
+			addAction(tr::lng_menu_my_profile(tr::now), [=] {
+				controller()->showSection(
+					Info::Stories::MakeMyProfile(controller()->session().user()));
+			}, &st::menuIconProfile);
+		}
 		addAction(
 			tr::lng_settings_information(tr::now),
 			[=] { showOther(InformationId()); },
 			&st::menuIconEdit);
+	}
+	if (_categories) {
+		addAction(
+			tr::lng_mac_menu_about_telegram(tr::now, lt_telegram, u"Fluida"_q),
+			[=] { showOther(AyuMain::Id()); },
+			&st::menuIconInfo);
 	}
 	const auto window = &controller()->window();
 	const auto logout = addAction({
@@ -754,6 +867,52 @@ void Main::fillTopBarMenu(const Ui::Menu::MenuCallback &addAction) {
 	logout->setProperty("highlight-control-id", u"settings/log-out"_q);
 }
 
+void Main::setInnerFocus() {
+	if (_searchField) {
+		_searchField->setFocus();
+	} else {
+		Section::setInnerFocus();
+	}
+}
+
+auto Main::createPinnedToTop(not_null<QWidget*> parent)
+-> base::weak_qptr<Ui::RpWidget> {
+	if (!_categories) {
+		return nullptr;
+	}
+	auto search = CreateFluidaSearchRow(parent);
+	const auto field = search.field;
+	_searchField = field.get();
+	const auto row = search.row;
+	const auto state = row->lifetime().make_state<SectionSearchRow>(
+		std::move(search));
+	field->changes() | rpl::on_next([=] {
+		const auto active = !field->getLastText().isEmpty();
+		if (active && !_results) {
+			_results = _layout->add(object_ptr<Ui::SlideWrap<Search>>(
+				_layout, object_ptr<Search>(_layout, controller())));
+			const auto section = _results->entity();
+			section->bindSearchRow(std::move(*state));
+			section->sectionShowOther() | rpl::on_next([=](Type type) {
+				field->setText(QString());
+				showOther(type);
+			}, section->lifetime());
+		}
+		_categories->toggle(!active, anim::type::instant);
+		if (_results) {
+			_results->toggle(active, anim::type::instant);
+		}
+	}, lifetime());
+	field->cancelled() | rpl::on_next([=] {
+		if (!field->getLastText().isEmpty()) {
+			field->setText(QString());
+		} else {
+			setFocus();
+		}
+	}, lifetime());
+	return base::make_weak(row);
+}
+
 void Main::keyPressEvent(QKeyEvent *e) {
 	crl::on_main(this, [=, text = e->text()]{
 		CodesFeedString(controller(), text);
@@ -762,15 +921,22 @@ void Main::keyPressEvent(QKeyEvent *e) {
 }
 
 void Main::setupContent() {
-	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
-
+	_layout = Ui::CreateChild<Ui::VerticalLayout>(this);
 	const auto window = controller();
 	const auto session = &window->session();
-	const auto cover = content->add(object_ptr<Cover>(
-		content,
-		window,
-		session->user()));
-	_userpic = cover->userpic();
+	const auto fluida = Ayu::Fluida::Enabled() && window->isPrimary();
+	if (fluida) {
+		_categories = _layout->add(object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			_layout, object_ptr<Ui::VerticalLayout>(_layout)));
+	}
+	const auto content = _categories ? _categories->entity() : _layout;
+	if (fluida) {
+		_userpic = AddFluidaAccounts(content, window).get();
+	} else {
+		_userpic = content->add(object_ptr<Cover>(
+			content, window, session->user()))->userpic().get();
+	}
+	SetupProfilePhoto(_userpic.data(), session->user());
 
 	const SectionBuildMethod buildMethod = [](
 			not_null<Ui::VerticalLayout*> container,
@@ -811,7 +977,7 @@ void Main::setupContent() {
 	};
 	build(content, buildMethod);
 
-	Ui::ResizeFitChild(this, content);
+	Ui::ResizeFitChild(this, _layout);
 
 	session->api().cloudPassword().reload();
 	session->api().reloadContactSignupSilent();

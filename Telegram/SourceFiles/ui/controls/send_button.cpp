@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_chat_helpers.h"
@@ -23,6 +24,7 @@ namespace Ui {
 namespace {
 
 constexpr auto kWideScale = 5;
+constexpr auto kSendChangeDuration = crl::time(270);
 constexpr auto kVoiceToRoundIndex = 0;
 constexpr auto kRoundToVoiceIndex = 1;
 constexpr auto kForbiddenOpacity = 0.5;
@@ -141,7 +143,9 @@ void SendButton::setState(State state) {
 			[=] { updateSize(); update(); },
 			0.,
 			1.,
-			st::universalDuration);
+			(_circular && !PowerSaving::On(PowerSaving::kAnimations))
+				? kSendChangeDuration
+				: st::universalDuration);
 		setPointerCursor(_state.type != Type::Slowmode);
 		updateSize();
 	}
@@ -154,10 +158,34 @@ void SendButton::finishAnimating() {
 	update();
 }
 
+void SendButton::setCircular(bool circular) {
+	if (_circular != circular) {
+		_circular = circular;
+		finishAnimating();
+	}
+}
+
 void SendButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
 	auto over = (isDown() || isOver());
+
+	if (_circular
+		&& _starsToSendText.isEmpty()
+		&& _state.type != Type::Schedule
+		&& _state.type != Type::EditPrice) {
+		auto hq = PainterHighQualityEnabler(p);
+		const auto side = _st.inner.rippleAreaSize;
+		auto bg = (over && !isDisabled())
+			? st::activeButtonBgOver->c
+			: st::activeButtonBg->c;
+		if (isDisabled() || _state.forbidden || _state.type == Type::Slowmode) {
+			bg = st::historyComposeAreaBg->c;
+		}
+		p.setPen(Qt::NoPen);
+		p.setBrush(bg);
+		p.drawEllipse((width() - side) / 2, (height() - side) / 2, side, side);
+	}
 
 	if (_voiceRoundAnimating) {
 		paintVoiceRoundIcon(p, over);
@@ -168,6 +196,30 @@ void SendButton::paintEvent(QPaintEvent *e) {
 	if (changed < 1.) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto ratio = style::DevicePixelRatio();
+		if (_circular
+			&& !PowerSaving::On(PowerSaving::kAnimations)
+			&& _contentFrom.size() == _contentTo.size()) {
+			const auto t = anim::sineInOut(1., changed);
+			const auto center = QPointF(width(), height()) / 2.;
+			const auto delta = _st.inner.rippleAreaSize / 4.;
+			const auto draw = [&](const QPixmap &icon, float64 value, bool plane) {
+				p.save();
+				p.setOpacity(value);
+				p.translate(center);
+				if (plane) {
+					const auto shift = (1. - value) * delta;
+					p.translate(st::rtl() ? -shift : shift, -shift);
+				}
+				const auto scale = .48 + .52 * value + .09 * std::sin(M_PI * value);
+				p.scale(scale, scale);
+				p.drawPixmap(-center * kWideScale, icon);
+				p.restore();
+			};
+			const auto sending = (_state.type == Type::Send);
+			draw(_contentFrom, 1. - t, !sending);
+			draw(_contentTo, t, sending);
+			return;
+		}
 
 		p.setOpacity(1. - changed);
 		const auto fromSize = _contentFrom.size() / (kWideScale * ratio);
@@ -206,6 +258,10 @@ void SendButton::paintEvent(QPaintEvent *e) {
 			_contentTo);
 		return;
 	}
+	paintIcon(p, over);
+}
+
+void SendButton::paintIcon(QPainter &p, bool over) {
 	switch (_state.type) {
 	case Type::Record: paintRecord(p, over); break;
 	case Type::Round: paintRound(p, over); break;
@@ -264,7 +320,9 @@ void SendButton::paintLottieIcon(QPainter &p, int index, bool over) {
 	} else if (!_voiceRoundAnimating && icon->frameIndex() != 0) {
 		icon->jumpTo(0, [=] { update(); });
 	}
-	const auto color = (isDisabled() || !over)
+	const auto color = (_circular && !isDisabled() && !_state.forbidden)
+		? st::activeButtonFg->c
+		: (isDisabled() || !over)
 		? st::historyRecordVoiceFg->c
 		: st::historyRecordVoiceFgOver->c;
 	icon->paintInCenter(p, rect(), color);
@@ -283,7 +341,11 @@ void SendButton::paintSave(QPainter &p, bool over) {
 	const auto &saveIcon = over
 		? st::historyEditSaveIconOver
 		: st::historyEditSaveIcon;
-	saveIcon.paintInCenter(p, rect());
+	if (_circular && !isDisabled()) {
+		saveIcon.paintInCenter(p, rect(), st::activeButtonFg->c);
+	} else {
+		saveIcon.paintInCenter(p, rect());
+	}
 }
 
 void SendButton::paintCancel(QPainter &p, bool over) {
@@ -295,7 +357,11 @@ void SendButton::paintCancel(QPainter &p, bool over) {
 	const auto &cancelIcon = over
 		? st::historyReplyCancelIconOver
 		: st::historyReplyCancelIcon;
-	cancelIcon.paintInCenter(p, rect());
+	if (_circular && !isDisabled()) {
+		cancelIcon.paintInCenter(p, rect(), st::activeButtonFg->c);
+	} else {
+		cancelIcon.paintInCenter(p, rect());
+	}
 }
 
 void SendButton::paintSend(QPainter &p, bool over) {
@@ -329,6 +395,8 @@ void SendButton::paintSend(QPainter &p, bool over) {
 	if (isDisabled()) {
 		const auto color = st::historyRecordVoiceFg->c;
 		sendIcon.paint(p, _st.sendIconPosition, width(), color);
+	} else if (_circular) {
+		sendIcon.paintInCenter(p, rect(), st::activeButtonFg->c);
 	} else {
 		sendIcon.paint(p, _st.sendIconPosition, width());
 	}
@@ -349,7 +417,9 @@ void SendButton::paintStop(QPainter &p, bool over) {
 			(height() - size.height()) / 2),
 		size);
 	p.setPen(Qt::NoPen);
-	p.setBrush(over ? st::historySendIconFgOver : st::historySendIconFg);
+	p.setBrush((_circular && !isDisabled())
+		? st::activeButtonFg
+		: over ? st::historySendIconFgOver : st::historySendIconFg);
 	p.drawRoundedRect(inner, _st.stopRadius, _st.stopRadius);
 }
 
@@ -507,10 +577,14 @@ QPixmap SendButton::grabContent() {
 	result.fill(Qt::transparent);
 	{
 		auto p = QPainter(&result);
-		p.drawPixmap(
+		p.translate(
 			(kWideScale - 1) / 2 * width(),
-			(kWideScale - 1) / 2 * height(),
-			GrabWidget(this));
+			(kWideScale - 1) / 2 * height());
+		if (_circular) {
+			paintIcon(p, isDown() || isOver());
+		} else {
+			p.drawPixmap(0, 0, GrabWidget(this));
+		}
 	}
 	return PixmapFromImage(std::move(result));
 }
@@ -579,7 +653,9 @@ void SendButton::paintVoiceRoundIcon(QPainter &p, bool over) {
 	if (_state.forbidden) {
 		p.setOpacity(kForbiddenOpacity);
 	}
-	const auto color = (isDisabled() || !over)
+	const auto color = (_circular && !isDisabled() && !_state.forbidden)
+		? st::activeButtonFg->c
+		: (isDisabled() || !over)
 		? st::historyRecordVoiceFg->c
 		: st::historyRecordVoiceFgOver->c;
 	const auto toVideo = (_state.type == Type::Round);

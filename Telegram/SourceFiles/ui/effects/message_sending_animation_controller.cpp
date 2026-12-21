@@ -7,13 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/effects/message_sending_animation_controller.h"
 
+#include "core/application.h"
+#include "core/core_settings.h"
 #include "data/data_document.h"
+#include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/history_view_element.h"
+#include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "mainwidget.h"
+#include "media/audio/media_audio_track.h"
 #include "ui/chat/chat_style.h"
 #include "ui/chat/chat_theme.h"
 #include "ui/effects/animation_value.h"
@@ -28,12 +33,217 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
+
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+
 
 namespace Ui {
 namespace {
 
 constexpr auto kSurroundingProgress = 0.5;
+constexpr auto kVoiceDuration = crl::time(610);
+constexpr auto kVoiceSlide = crl::time(480);
+constexpr auto kVideoDuration = crl::time(650);
+constexpr auto kRecordingSnapshotLifetime = crl::time(1000);
+
+[[nodiscard]] bool IsLocalSend(not_null<HistoryItem*> item) {
+	return Ayu::Fluida::Enabled()
+		&& item->isLocal()
+		&& item->isSending()
+		&& !item->isScheduled()
+		&& (item->out() || item->history()->peer->isSelf());
+}
+
+[[nodiscard]] bool IsSendingRecording(not_null<HistoryItem*> item) {
+	if (!IsLocalSend(item) || !item->emptyText()) {
+		return false;
+	}
+	const auto media = item->media();
+	const auto document = media ? media->document() : nullptr;
+	return document
+		&& document->uploading()
+		&& (document->isVideoMessage() || document->isVoiceMessage());
+}
+
+[[nodiscard]] float64 RecordingRise(bool video, float64 progress) {
+	return video
+		? MessageSendingReveal::Slide(progress)
+		: MessageSendingReveal::Rise(progress);
+}
+
+[[nodiscard]] base::unique_qptr<RpWidget> ShowRecordingFlight(
+		not_null<RpWidget*> parent,
+		MessageSendingAnimationController::SendingTarget &&target,
+		const RecordingSnapshot &snapshot,
+		Fn<void()> done) {
+	const auto view = target.view();
+	const auto top = target.globalTopLeft(true);
+	if (!view || !top || !view->media() || snapshot.frame.isNull()) {
+		return nullptr;
+	}
+	const auto video = view->data()->media()->document()->isVideoMessage();
+	const auto start = parent->mapFromGlobal(*top);
+	auto context = target.paintContext();
+	const auto area = QRect(
+		start.x(),
+		context.area.y() - context.viewport.y(),
+		context.area.width(),
+		context.area.height());
+	const auto clip = area.adjusted(0, 0, 0, st::historySendSize.height());
+	const auto from = parent->mapFromGlobal(snapshot.globalGeometry);
+	if (from.isEmpty() || !clip.contains(rect::center(from))) {
+		return nullptr;
+	}
+	auto bounds = view->innerGeometry().marginsAdded(st::msgPadding)
+		.intersected(Rect(QSize(view->width(), view->height())));
+	bounds.setTop(std::min(view->marginTop(), bounds.top()));
+	if (bounds.isEmpty() || bounds.height() > area.height()
+		|| bounds.width() > area.width()) {
+		return nullptr;
+	}
+
+	const auto ratio = style::DevicePixelRatio();
+	auto frame = QImage(
+		bounds.size() * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	frame.setDevicePixelRatio(ratio);
+	frame.fill(Qt::transparent);
+	{
+		auto p = Painter(&frame);
+		p.translate(-bounds.topLeft());
+		context.translate(0, -start.y() - context.viewport.y());
+		context.clip = bounds;
+		context.outbg = view->hasOutLayout();
+		view->draw(p, context);
+	}
+
+	auto result = base::make_unique_q<RpWidget>(parent);
+	const auto raw = result.get();
+	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
+	struct State {
+		Animations::Simple animation;
+		QPoint position;
+		QRect message;
+		QRect preview;
+		float64 mix = 0.;
+	};
+	const auto state = raw->lifetime().make_state<State>();
+	state->position = start;
+	rpl::merge(
+		std::move(target.changes),
+		std::move(target.revealChanges)
+	) | rpl::on_next([=, locate = std::move(target.globalTopLeft)] {
+		if (const auto point = locate(true)) {
+			state->position = parent->mapFromGlobal(*point);
+		} else {
+			raw->hide();
+		}
+	}, raw->lifetime());
+
+	const auto media = video
+		? view->media()->contentRectForReactions().translated(
+			view->mediaTopLeft()).intersected(bounds)
+		: QRect();
+	const auto focus = media.isEmpty() ? bounds : media;
+	const auto source = rect::center(from);
+	const auto offset = rect::center(focus) - bounds.topLeft();
+	const auto inset = st::radialLine;
+	const auto arc = st::historySendSize.height() * (video ? 1.1 : .42);
+	raw->paintRequest() | rpl::on_next([=, image = snapshot.frame] {
+		auto p = QPainter(raw);
+		auto hq = PainterHighQualityEnabler(p);
+		p.translate(-raw->pos());
+		p.setClipRect(clip);
+		const auto box = state->preview;
+		const auto mix = state->mix;
+		if (video) {
+			if (mix < 1.) {
+				p.setOpacity(1. - mix);
+				p.setPen(QPen(st::activeButtonBg->c, inset));
+				p.drawEllipse(box);
+				p.setOpacity(1.);
+				p.drawImage(box, image);
+			}
+			p.setOpacity(mix);
+		} else if (mix < 1.) {
+			const auto full = state->message.united(box);
+			const auto split = anim::interpolate(0, full.width(), mix);
+			const auto part = [&](int x, int w) {
+				return style::rtlrect(x, 0, w, full.height(), full.width())
+					.translated(full.topLeft())
+					.intersected(clip);
+			};
+			p.setClipRect(part(split, full.width() - split));
+			const auto radius = box.height() / 2.;
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::historyComposeAreaBg);
+			p.drawRoundedRect(box, radius, radius);
+			const auto padding = anim::interpolate(0, st::msgPadding.left(), mix);
+			p.drawImage(QRect(
+				box.x() + padding,
+				rect::center(box).y() - from.height() / 2,
+				box.width() - 2 * padding,
+				from.height()), image);
+			p.setClipRect(part(0, split));
+		}
+		if (mix > 0.) {
+			p.drawImage(state->message, frame);
+		}
+	}, raw->lifetime());
+
+	const auto move = [=, lookup = std::move(target.view)](float64 progress) {
+		if (!lookup()) {
+			raw->hide();
+			return;
+		}
+		auto destination = bounds.translated(state->position);
+		if (destination.bottom() > area.bottom()) {
+			destination.moveBottom(area.bottom());
+		}
+		const auto end = destination.topLeft() + offset;
+		const auto rise = RecordingRise(video, progress);
+		const auto slide = video
+			? rise
+			: MessageSendingReveal::Slide(
+				std::min(1., progress * kVoiceDuration / kVoiceSlide));
+		const auto bend = std::sin(M_PI * slide);
+		const auto dx = video ? (end.x() - source.x()) / 10 : 0;
+		const auto center = QPoint(
+			anim::interpolate(source.x(), end.x(), slide) + qRound(dx * bend),
+			anim::interpolate(source.y(), end.y(), rise) - qRound(arc * bend));
+		const auto width = anim::interpolate(from.width(), focus.width(), slide);
+		const auto height = video
+			? width
+			: anim::interpolate(
+				std::max(from.height(), st::historyAttach.rippleAreaSize),
+				focus.height(),
+				rise);
+		const auto size = QSize(width, height);
+		state->preview = QRect(center - rect::center(Rect(size)), size);
+		const auto scale = video ? width / double(focus.width()) : 1.;
+		state->message = QRect(center - offset * scale, bounds.size() * scale);
+		state->mix = video
+			? std::clamp((progress - .68) / .3, 0., 1.)
+			: MessageSendingReveal::Slide(
+				std::clamp((progress - .29) / .48, 0., 1.));
+		raw->setGeometry(state->message.united(state->preview)
+			.marginsAdded({ inset, inset, inset, inset }));
+		raw->update();
+	};
+	move(0.);
+	raw->show();
+	raw->raise();
+	state->animation.start(
+		move,
+		0.,
+		1.,
+		video ? kVideoDuration : kVoiceDuration);
+	state->animation.setFinishedCallback(std::move(done));
+	return result;
+}
 
 inline float64 OffsetMid(int value, float64 min, float64 max = 1.) {
 	return ((value * max) - (value * min)) / 2.;
@@ -444,9 +654,20 @@ void Content::createBubble() {
 
 } // namespace
 
+float64 MessageSendingReveal::Slide(float64 progress) {
+	const auto t = progress;
+	return t * t * t * (10. + t * (6. * t - 15.));
+}
+
+float64 MessageSendingReveal::Rise(float64 progress) {
+	const auto t = 1. - progress;
+	return 1. - t * t * t * t * (1. + 4. * progress);
+}
+
 MessageSendingAnimationController::MessageSendingAnimationController(
 	not_null<Window::SessionController*> controller)
-: _controller(controller) {
+: _controller(controller)
+, _expireRecording([=] { _recording.reset(); }) {
 	subscribeToDestructions();
 
 	_controller->session().data().newItemAdded(
@@ -458,6 +679,27 @@ MessageSendingAnimationController::MessageSendingAnimationController(
 				*i->second.from.fieldText);
 		}
 	}, _lifetime);
+}
+
+MessageSendingAnimationController::~MessageSendingAnimationController()
+	= default;
+
+void MessageSendingAnimationController::playSentSound(
+		not_null<HistoryItem*> item) {
+	auto &settings = Core::App().settings();
+	if (!IsLocalSend(item)
+		|| item->isSilent()
+		|| !settings.soundNotify()
+		|| !settings.notificationsVolume()
+		|| !settings.readPref<bool>("fluida-send-sound"_cs, false)
+		|| !_controller->content()->window()->isActiveWindow()) {
+		return;
+	}
+	if (!_sentSound) {
+		_sentSound = Media::Audio::Current().createTrack();
+		_sentSound->fillFromFile(u":/fluida/sent.mp3"_q);
+	}
+	_sentSound->playOnce();
 }
 
 void MessageSendingAnimationController::subscribeToDestructions() {
@@ -483,24 +725,102 @@ void MessageSendingAnimationController::appendSending(
 	}
 }
 
+void MessageSendingAnimationController::appendRecording(
+		PeerId peer,
+		int64 bytes,
+		bool video,
+		const RecordingSnapshot &snapshot) {
+	const auto left = snapshot.capturedAt
+		+ kRecordingSnapshotLifetime
+		- crl::now();
+	_recording.reset();
+	if (snapshot.frame.isNull()
+		|| left <= 0
+		|| !Ayu::Fluida::Enabled()
+		|| anim::Disabled()
+		|| PowerSaving::On(PowerSaving::kAnimations)
+		|| PowerSaving::On(PowerSaving::kChatEffects)) {
+		return;
+	}
+	auto preview = ShowSendingPreview(
+		_controller->content(),
+		snapshot.globalGeometry,
+		snapshot.frame);
+	_controller->activeChatChanges() | rpl::on_next([=] {
+		_recording.reset();
+	}, preview->lifetime());
+	_recording = PendingRecording{
+		peer,
+		bytes,
+		video,
+		snapshot,
+		std::move(preview),
+	};
+	_expireRecording.callOnce(left);
+}
+
 auto MessageSendingAnimationController::startAnimation(
 		SendingTarget &&target,
 		bool textFlightOnly)
 -> std::optional<MessageSendingReveal> {
-	if (anim::Disabled()
-		|| PowerSaving::On(PowerSaving::Flag::kChatEffects)) {
-		dropPendingSnapshot(target.view()->data());
+	const auto view = target.view();
+	if (!view) {
 		return std::nullopt;
 	}
-	auto to = TrackTarget(std::move(target));
-	const auto container = _controller->content();
-	const auto view = to.view();
 	const auto item = view->data();
+	if (anim::Disabled()
+		|| (Ayu::Fluida::Enabled() && PowerSaving::On(PowerSaving::kAnimations))
+		|| PowerSaving::On(PowerSaving::Flag::kChatEffects)) {
+		dropPendingSnapshot(item);
+		_recording.reset();
+		return std::nullopt;
+	}
+	const auto container = _controller->content();
 
 	const auto it = _itemSendPending.find(item->fullId().msg);
 	if (it == end(_itemSendPending)) {
+		if (!textFlightOnly
+			&& IsSendingRecording(item)
+			&& !_processing.contains(item)) {
+			const auto document = item->media()->document();
+			const auto video = document->isVideoMessage();
+			if (!_recording
+				|| _recording->peer != item->history()->peer->id
+				|| _recording->video != video
+				|| _recording->bytes != document->size
+				|| crl::now() - _recording->snapshot.capturedAt
+					>= kRecordingSnapshotLifetime) {
+				return std::nullopt;
+			}
+			auto snapshot = std::move(_recording->snapshot);
+			_recording.reset();
+			_expireRecording.cancel();
+			const auto done = [=] {
+				_processing.erase(item);
+				_controller->session().data().requestItemRepaint(item);
+			};
+			auto flight = ShowRecordingFlight(
+				container,
+				std::move(target),
+				snapshot,
+				done);
+			if (flight) {
+				_processing.emplace(item, std::move(flight));
+				playSentSound(item);
+				return MessageSendingReveal{
+					.duration = video ? kVideoDuration : kVoiceDuration,
+					.height = [=](int height, int lift, float64 progress) {
+						return anim::interpolate(
+							height - lift,
+							0,
+							RecordingRise(video, progress));
+					},
+				};
+			}
+		}
 		return std::nullopt;
 	}
+	auto to = TrackTarget(std::move(target));
 	// The snapshot lives until return, so the text never blinks out.
 	auto [from, snapshot] = std::move(it->second);
 	_itemSendPending.erase(it);
@@ -527,6 +847,7 @@ auto MessageSendingAnimationController::startAnimation(
 
 		auto reveal = flight->reveal();
 		_processing.emplace(item, std::move(flight));
+		playSentSound(item);
 		return reveal;
 	} else if (textFlightOnly
 		|| v::is<MessageSendingTextFlight::Refused>(prepared)) {
@@ -545,6 +866,7 @@ auto MessageSendingAnimationController::startAnimation(
 	}, content->lifetime());
 
 	_processing.emplace(item, std::move(content));
+	playSentSound(item);
 	return std::nullopt;
 }
 
@@ -575,6 +897,8 @@ void MessageSendingAnimationController::dropPendingSnapshot(
 }
 
 void MessageSendingAnimationController::clear() {
+	_expireRecording.cancel();
+	_recording.reset();
 	_itemSendPending.clear();
 	_processing.clear();
 }
@@ -583,7 +907,7 @@ bool MessageSendingAnimationController::checkExpectedType(
 		not_null<HistoryItem*> item) {
 	const auto it = _itemSendPending.find(item->id);
 	if (it == end(_itemSendPending)) {
-		return false;
+		return IsSendingRecording(item);
 	}
 	const auto type = it->second.from.type;
 	const auto isSticker = type == MessageSendingAnimationFrom::Type::Sticker;

@@ -38,6 +38,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include <QtCore/QDir>
 
 
 using Platform::Q2NSString;
@@ -404,7 +405,12 @@ QString objc_documentsPath() {
 QString objc_appDataPath() {
 	NSURL *url = [[NSFileManager defaultManager] URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
 	if (url) {
-		return QString::fromUtf8([[url path] fileSystemRepresentation]) + '/' + AppName.utf16() + '/';
+		const auto root = QString::fromUtf8([[url path] fileSystemRepresentation]);
+		const auto current = root + '/' + AppName.utf16() + '/';
+		const auto legacy = root + u"/AyuGram Desktop/"_q;
+		return !QDir(current + u"tdata"_q).exists() && QDir(legacy + u"tdata"_q).exists()
+			? legacy
+			: current;
 	}
 	return QString();
 }

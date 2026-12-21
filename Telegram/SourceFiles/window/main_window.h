@@ -157,6 +157,7 @@ public:
 
 protected:
 	virtual void setDialogTitle(const QString &text, Data::Thread *thread);
+	void setLiquidGlassActive(bool active);
 
 	void handleStateChanged(Qt::WindowState state);
 	void handleActiveChanged(bool active);

@@ -48,6 +48,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 
+#include <QtCore/QScopedValueRollback>
+
 // AyuGram includes
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/ui/ayu_userpic.h"
@@ -55,6 +57,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace HistoryView {
 namespace {
+
+base::weak_ptr<Photo> OpeningPhoto;
 
 constexpr auto kStoryWidth = 720;
 constexpr auto kStoryHeight = 1280;
@@ -1357,7 +1361,12 @@ bool Photo::isReadyForOpen() const {
 	return _dataMedia->loaded();
 }
 
+Photo *Photo::Opening() {
+	return OpeningPhoto.get();
+}
+
 void Photo::showPhoto(FullMsgId id) {
+	const auto guard = QScopedValueRollback(OpeningPhoto, base::make_weak(this));
 	_parent->delegate()->elementOpenPhoto(_data, id);
 }
 

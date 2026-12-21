@@ -31,12 +31,15 @@ class ForumTopic;
 
 namespace HistoryView {
 
+class Element;
+
 class PullToNextChannel final {
 public:
 	PullToNextChannel(
 		not_null<Ui::RpWidget*> parent,
 		not_null<Ui::ElasticScroll*> scroll,
 		not_null<Window::SessionController*> controller,
+		Fn<std::pair<Element*, int>(int)> viewAt,
 		Fn<bool()> loadedAtBottom = nullptr);
 	~PullToNextChannel();
 
@@ -61,6 +64,9 @@ private:
 	void handleOverscroll(
 		Ui::ElasticScrollPosition position,
 		Ui::ElasticScrollMovement movement);
+	void watchPostScrolling();
+	void stopPostScrolling();
+	void snapToPost();
 	void updatePullCurve();
 	void startExpand(bool ready);
 	void pushIndicator();
@@ -74,6 +80,7 @@ private:
 	const not_null<Ui::RpWidget*> _parent;
 	const not_null<Ui::ElasticScroll*> _scroll;
 	const not_null<Window::SessionController*> _controller;
+	const Fn<std::pair<Element*, int>(int)> _viewAt;
 	const Fn<bool()> _loadedAtBottom;
 	const base::unique_qptr<Indicator> _indicator;
 	const base::unique_qptr<HintOverlay> _hint;
@@ -97,6 +104,11 @@ private:
 	Ui::Animations::Simple _expand;
 	base::Timer _dwellTimer;
 
+	int _postStart = -1;
+	int _postExpectedTop = 0;
+	base::Timer _postIdle;
+	Ui::Animations::Simple _postSnap;
+	rpl::lifetime _postLifetime;
 	rpl::lifetime _lifetime;
 
 };

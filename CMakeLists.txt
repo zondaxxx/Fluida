@@ -19,8 +19,8 @@ endif()
 project(Telegram
     LANGUAGES C CXX
     VERSION ${desktop_app_version_cmake}
-    DESCRIPTION "AyuGram Desktop"
-    HOMEPAGE_URL "https://ayugram.one"
+    DESCRIPTION "Fluida"
+    HOMEPAGE_URL "https://github.com/zondaxxx/Fluida"
 )
 
 if (APPLE)
@@ -62,6 +62,14 @@ set(desktop_app_skip_libs
     glibmm
     variant
 )
+
+if (APPLE AND DESKTOP_APP_USE_PACKAGED AND FLUIDA_OPUS_LIBRARY)
+    find_package(tg_owt REQUIRED)
+    get_target_property(tg_owt_links tg_owt::tg_owt INTERFACE_LINK_LIBRARIES)
+    list(TRANSFORM tg_owt_links REPLACE "^.*/libopus([.][0-9]+)*[.]dylib$" "${FLUIDA_OPUS_LIBRARY}")
+    set_property(TARGET tg_owt::tg_owt PROPERTY INTERFACE_LINK_LIBRARIES "${tg_owt_links}")
+    set(pkgcfg_lib_DESKTOP_APP_OPUS_opus "${FLUIDA_OPUS_LIBRARY}")
+endif()
 
 add_subdirectory(cmake)
 add_subdirectory(Telegram)

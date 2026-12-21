@@ -96,13 +96,12 @@ public:
 	QRect effectIconGeometry() const;
 
 private:
+	struct Counters;
 	struct Effect;
 
 	void layout();
 	void layoutDateText();
-	void layoutViewsText();
-	void layoutRepliesText();
-	void layoutForwardsText();
+	void layoutCounters();
 	void layoutEffectText();
 
 	[[nodiscard]] int countEffectMaxWidth() const;
@@ -128,9 +127,7 @@ private:
 	const not_null<::Data::Reactions*> _reactionsOwner;
 	Data _data;
 	Ui::Text::String _authorEditedDate;
-	Ui::Text::String _views;
-	Ui::Text::String _replies;
-	Ui::Text::String _forwards;
+	std::unique_ptr<Counters> _counters;
 	std::unique_ptr<Effect> _effect;
 	mutable ClickHandlerPtr _replayLink;
 	int _effectMaxWidth = 0;

@@ -36,11 +36,14 @@ CallButton::CallButton(
 
 void CallButton::init() {
 	resize(_stFrom->button.width, _stFrom->button.height);
+	if (_corner) {
+		_corner->setVisible(_stFrom->cornerButtonBorder > 0);
+	}
 
 	const auto size = QSize(_stFrom->bgSize, _stFrom->bgSize);
 	_bgMask = RippleAnimation::MaskByDrawer(size, false, [&](QPainter &p) {
 		p.drawEllipse(0, 0, size.width(), size.height());
-		if (_corner) {
+		if (_corner && !_corner->isHidden()) {
 			auto position = _corner->pos() - _stFrom->bgPosition;
 			p.setCompositionMode(QPainter::CompositionMode_Source);
 			p.setBrush(st::transparent);

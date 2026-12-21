@@ -186,6 +186,9 @@ public:
 	-> rpl::producer<RemoteAudioState> {
 		return _remoteAudioState.value();
 	}
+	[[nodiscard]] rpl::producer<float> remoteAudioLevels() const {
+		return _remoteAudioLevels.events();
+	}
 
 	[[nodiscard]] Webrtc::VideoState remoteVideoState() const {
 		return _remoteVideoState.current();
@@ -349,6 +352,7 @@ private:
 	rpl::variable<bool> _conferenceSupported = false;
 	rpl::variable<RemoteAudioState> _remoteAudioState
 		= RemoteAudioState::Active;
+	rpl::event_stream<float> _remoteAudioLevels;
 	rpl::variable<Webrtc::VideoState> _remoteVideoState;
 	rpl::variable<RemoteBatteryState> _remoteBatteryState
 		= RemoteBatteryState::Normal;

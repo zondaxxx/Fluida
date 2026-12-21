@@ -16,6 +16,7 @@ windowDefaultWidth: 800px;
 windowDefaultHeight: 600px;
 windowBigDefaultWidth: 1024px;
 windowBigDefaultHeight: 768px;
+glassWindowRadius: 22px;
 
 windowTitleMenu: Menu(menuWithIcons) {
 	itemPadding: margins(54px, 8px, 60px, 8px);
@@ -235,7 +236,62 @@ createThemeLink: InputField(defaultInputField) {
 }
 
 windowFiltersWidth: 72px;
+fluidaWindowTitle: WindowTitle {
+	height: 0px;
+	bg: titleBg;
+	bgActive: titleBgActive;
+	fg: titleFg;
+	fgActive: titleFgActive;
+}
+fluidaWindowButtonsTop: 40px;
+fluidaMacSidebarWidth: 80px;
+fluidaSidebarWidth: 68px;
+fluidaSettingsSplit: 686px;
+fluidaSettingsMenu: 308px;
+fluidaSettingsMenuMin: 262px;
+fluidaSidebarRow: 64px;
+fluidaSidebarSkip: 8px;
+fluidaSidebarAvatar: 38px;
+fluidaSidebarButton: 46px;
+fluidaSidebarMarker: size(3px, 22px);
+fluidaSidebarDot: 8px;
+fluidaFolderChevron: size(6px, 3px);
+fluidaFolderInset: 6px;
+fluidaFolderRadius: 12px;
+fluidaFolderShadow: BoxShadow(defaultBoxShadow) {
+	blurRadius: 16px;
+	offset: point(0px, 4px);
+	opacity: 0.38;
+}
+fluidaFolderPopup: PopupMenu(popupMenuWithIcons) {
+	radius: 18px;
+	maxHeight: 426px;
+	shadow: fluidaFolderShadow;
+	scrollPadding: margins(0px, 7px, 0px, 7px);
+	animation: PanelAnimation(defaultPanelAnimation) {
+		shadow: fluidaFolderShadow;
+		startWidth: 0.24;
+		startHeight: 0.12;
+		widthDuration: 0.78;
+		heightDuration: 1.;
+		startOpacity: 0.;
+		opacityDuration: 0.45;
+	}
+	menu: Menu(menuWithIcons) {
+		widthMin: 276px;
+		widthMax: 302px;
+		itemBg: menuBg;
+		itemBgOver: menuBgOver;
+		itemPadding: margins(51px, 13px, 58px, 13px);
+		itemIconPosition: point(16px, 10px);
+		separator: MenuSeparator(defaultMenuSeparator) {
+			padding: margins(18px, 5px, 18px, 5px);
+		}
+	}
+}
 windowFiltersButton: SideBarButton(defaultSideBarButton) {
+	textBg: transparent;
+	textBgActive: transparent;
 	textTop: 40px;
 	textSkip: 6px;
 	minHeight: 62px;
@@ -260,6 +316,14 @@ windowFiltersButtonTextOnly: SideBarButton(windowFiltersButton) {
 windowFiltersButtonIconsOnly: SideBarButton(windowFiltersButton) {
 	iconPosition: point(-1px, -1px);
 	minHeight: 54px;
+}
+windowFiltersButtonLocked: SideBarButton(windowFiltersButton) {
+	textBg: sideBarBg;
+	textBgActive: sideBarBgActive;
+}
+windowFiltersButtonTextOnlyLocked: SideBarButton(windowFiltersButtonTextOnly) {
+	textBg: sideBarBg;
+	textBgActive: sideBarBgActive;
 }
 windowFiltersMainMenu: SideBarButton(windowFiltersButton) {
 	icon: icon {{ "dialogs/dialogs_menu", sideBarIconFg }};

@@ -71,6 +71,9 @@ introCoverAyuLogoSkip: 16px;
 introDescriptionTop: 34px;
 
 introLink: defaultLinkButton;
+introGlassLoginLink: LinkButton(defaultLinkButton) {
+	padding: margins(18px, 7px, 18px, 7px);
+}
 
 introPlaneWidth: 48px;
 introPlaneHeight: 38px;
@@ -181,6 +184,7 @@ introQrPixel: 50px; // large enough
 introQrMaxSize: 180px;
 introQrBackgroundSkip: 12px;
 introQrBackgroundRadius: 8px;
+introQrGlassBackgroundRadius: 22px;
 introQrLabelsWidth: 300px;
 introQrTitleWidth: 320px;
 introQrTitle: FlatLabel(defaultFlatLabel) {
@@ -201,3 +205,55 @@ introQrStepMargins: margins(20px, 8px, 0px, 0px);
 introQrSkipTop: 360px;
 introQrCenterSize: 44px;
 introQrPlane: icon {{ "intro_qr_plane", activeButtonFg }};
+
+introMonoHeaderBrand: font(20px bold);
+introMonoHeaderInset: 20px;
+introMonoHeaderLogo: 24px;
+introMonoHeaderGap: 12px;
+introMonoHeaderGlobe: 14px;
+introMonoHeaderWidth: 520px;
+introMonoCompactHeight: 356px;
+introMonoStackHeight: 472px;
+introMonoTall: 700px;
+introMonoShort: 480px;
+introMonoOrbitPitch: 6px;
+introMonoQrSize: 244px;
+introMonoQrSmall: 204px;
+introMonoQrInner: 206px;
+introMonoQrRadius: 33px;
+introMonoTitle: font(32px bold);
+introMonoSmallTitle: font(23px bold);
+introMonoScanText: font(15px);
+introMonoScanSkip: 8px;
+introMonoScanWidth: 550px;
+introMonoInset: 16px;
+introMonoPanelWidth: 360px;
+introMonoPanelSkip: 20px;
+introMonoPanelRadius: 28px;
+introMonoPhoneButton: RoundButton(introNextButton) {
+	textFg: windowFg;
+	textFgOver: windowFgOver;
+	textBg: windowBgOver;
+	textBgOver: windowBgRipple;
+	ripple: defaultRippleAnimation;
+	width: 234px;
+	height: 48px;
+	radius: 24px;
+	textTop: 14px;
+	style: TextStyle(semiboldTextStyle) {
+		font: font(15px semibold);
+	}
+}
+introMonoLink: LinkButton(defaultLinkButton) {
+	font: font(14px semibold);
+	overFont: font(14px semibold underline);
+	padding: margins(10px, 6px, 10px, 6px);
+}
+introMonoLanguage: LinkButton(introMonoLink) {
+	color: windowFg;
+	overColor: windowFgOver;
+}
+introMonoSettings: IconButton(introBackButton) {
+	icon: icon {{ "menu/settings", menuIconFg }};
+	iconOver: icon {{ "menu/settings", menuIconFg }};
+}

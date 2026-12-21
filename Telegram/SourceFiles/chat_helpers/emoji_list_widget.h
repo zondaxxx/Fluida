@@ -210,7 +210,7 @@ private:
 	};
 	struct CustomOne {
 		std::shared_ptr<Data::EmojiStatusCollectible> collectible;
-		not_null<Ui::Text::CustomEmoji*> custom;
+		Ui::Text::CustomEmoji *custom = nullptr;
 		not_null<DocumentData*> document;
 		EmojiPtr emoji = nullptr;
 	};
@@ -477,6 +477,10 @@ private:
 
 	void fillRecent();
 	void fillRecentFrom(const std::vector<EmojiStatusId> &list);
+	[[nodiscard]] not_null<Ui::Text::CustomEmoji*> ensureCustomEmoji(
+		CustomOne &entry,
+		uint64 setId,
+		bool search = false);
 	[[nodiscard]] not_null<Ui::Text::CustomEmoji*> resolveCustomEmoji(
 		EmojiStatusId id,
 		not_null<DocumentData*> document,

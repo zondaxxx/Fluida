@@ -153,6 +153,7 @@ public:
 
 	[[nodiscard]] FilterId filterId() const;
 	void switchToFilter(FilterId filterId);
+	void switchToQuickFilter(ChatTypeFilter filter);
 
 	void clearSelection();
 	[[nodiscard]] bool hasSelection() const;
@@ -171,6 +172,7 @@ public:
 	void refresh(bool toTop = false);
 	void refreshEmpty();
 	void resizeEmpty();
+	[[nodiscard]] QBrush currentBg() const;
 
 	void showPeerMenu();
 
@@ -313,6 +315,7 @@ private:
 		Loading,
 		NoContacts,
 		EmptyFolder,
+		EmptyCategory,
 		EmptyForum,
 		EmptySavedSublists,
 	};
@@ -354,6 +357,9 @@ private:
 	bool chooseHashtag();
 	ChosenRow computeChosenRow() const;
 	bool isRowActive(not_null<Row*> row, const RowDescriptor &entry) const;
+	void animateActiveRow(
+		const RowDescriptor &previous,
+		const RowDescriptor &next);
 	bool isSearchResultActive(
 		not_null<FakeRow*> result,
 		const RowDescriptor &entry) const;
@@ -375,6 +381,8 @@ private:
 	void clearIrrelevantState();
 	void selectByMouse(QPoint globalPosition);
 	void preloadRowsData();
+	void preloadUserpics();
+	void trimUserpics(bool all = false);
 	[[nodiscard]] std::vector<FullMsgId> listViewRows() const;
 	void refreshListViews();
 	void scrollToItem(int top, int height);
@@ -612,7 +620,6 @@ private:
 	void updateSelectedRow(Key key = Key());
 	void trackResultsHistory(not_null<History*> history);
 
-	[[nodiscard]] QBrush currentBg() const;
 	[[nodiscard]] RowDescriptor computeChatPreviewRow() const;
 
 	[[nodiscard]] const std::vector<Key> &pinnedChatsOrder() const;
@@ -667,6 +674,8 @@ private:
 	const not_null<Window::SessionController*> _controller;
 
 	not_null<IndexedList*> _shownList;
+	std::unique_ptr<IndexedList> _quickList;
+	ChatTypeFilter _quickFilter = ChatTypeFilter::All;
 	FilterId _filterId = 0;
 	bool _mouseSelection = false;
 	std::optional<QPoint> _lastMousePosition;
@@ -681,7 +690,10 @@ private:
 	std::vector<std::unique_ptr<CollapsedRow>> _collapsedRows;
 	not_null<const style::DialogRow*> _st;
 	mutable std::unique_ptr<Ui::TopicJumpCache> _topicJumpCache;
+	Ui::Animations::Simple _activeRowPulse;
 	base::flat_map<uint64, CachedRow> _cachedRows;
+	std::unordered_map<Row*, base::weak_ptr<Row>> _userpicRows;
+	base::Timer _trimUserpicsTimer{ [this] { trimUserpics(); } };
 	Ui::RowsScrollCache _rowsScrollCache{[this] {
 		_cachedRows.clear();
 		update();
@@ -694,6 +706,7 @@ private:
 		_rowsScrollCache.markScrolling();
 		update(0, _visibleTop, width(), _visibleBottom - _visibleTop);
 	}};
+	QRgb _cachedRowsBg = 0;
 	bool _selectedChatTypeFilter = false;
 	bool _pressedChatTypeFilter = false;
 	bool _selectedMorePosts = false;

@@ -69,8 +69,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/arc_angles.h"
+#include "ui/controls/swipe_handler.h"
 #include "ui/item_text_options.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/round_rect.h"
 #include "window/themes/window_theme.h" // IsNightMode.
@@ -85,6 +87,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/ui/fluida.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "data/data_groups.h"
 #include "styles/style_ayu_styles.h"
@@ -1612,6 +1615,58 @@ void Element::paintSwipeReplyIcon(
 	const auto ratio = std::min(context.gestureHorizontal.ratio, 1.);
 	const auto reachRatio = context.gestureHorizontal.reachRatio;
 	const auto size = st::historyFastShareSize;
+	if (Ayu::Fluida::Enabled()) {
+		const auto ready = (ratio >= 1.);
+		const auto pulse = (ready && !anim::Disabled()
+			&& !PowerSaving::On(PowerSaving::kAnimations)
+			&& !PowerSaving::On(PowerSaving::kChatEffects))
+			? std::sin(M_PI * reachRatio)
+			: 0.;
+		const auto shift = context.gestureHorizontal.visualTranslationFor(
+			data()->id.bare);
+		if (shift < 0 && g.height() < size * kMaxHeightRatio) {
+			g.setRight(g.right() + rightActionSize().value_or(QSize()).width());
+		}
+		const auto x = Ui::Controls::SwipeReplyIconX(g, width(), shift);
+		const auto y = g.center().y();
+		const auto radius = size / 2.;
+		const auto limit = std::min(y, height() - y);
+		if (limit <= 0) {
+			return;
+		}
+		const auto scale = std::min(
+			.5 + .5 * ratio + .13 * pulse,
+			limit / radius);
+		const auto accent = st::activeButtonBg->c;
+		const auto color = ready ? st::activeButtonFg->c : accent;
+		p.save();
+		auto hq = PainterHighQualityEnabler(p);
+		p.setOpacity(p.opacity() * std::min(1., ratio * 2.));
+		p.translate(x, y);
+		p.scale(-scale, scale);
+		const auto disk = QRectF(-radius, -radius, size, size);
+		if (pulse > 0.) {
+			p.setPen(Qt::NoPen);
+			p.setBrush(anim::with_alpha(accent, .24 * pulse));
+			const auto inset = std::min(size * .24 * reachRatio, limit / scale - radius);
+			p.drawEllipse(disk + Margins(inset));
+		}
+		p.setPen(Qt::NoPen);
+		p.setBrush(ready ? accent : context.st->msgServiceBg()->c);
+		p.drawEllipse(disk);
+		if (!ready) {
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(accent, 2 * st::lineWidth, Qt::SolidLine, Qt::RoundCap));
+			p.drawArc(
+				disk - Margins(st::lineWidth),
+				arc::kQuarterLength,
+				qRound(arc::kFullLength * ratio));
+		}
+		p.rotate(-32. * (1. - ratio) + 8. * pulse);
+		context.st->historyFastShareIcon().paintInCenter(p, disk, color);
+		p.restore();
+		return;
+	}
 	const auto bubbleRight = mirrored
 		? (width() - g.x())
 		: rect::right(g);

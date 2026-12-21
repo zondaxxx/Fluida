@@ -154,6 +154,12 @@ void Search::setInnerFocus() {
 base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 		not_null<QWidget*> parent) {
 	auto search = CreateSectionSearchRow(parent);
+	const auto row = search.row;
+	bindSearchRow(std::move(search));
+	return base::make_weak(row);
+}
+
+void Search::bindSearchRow(SectionSearchRow search) {
 	_searchController = std::move(search.controller);
 	const auto row = search.row;
 	_searchField = search.field;
@@ -165,6 +171,9 @@ base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 
 	_searchField->submits(
 	) | rpl::on_next([=](Qt::KeyboardModifiers) {
+		if (!isVisible()) {
+			return;
+		}
 		const auto index = (_selected >= 0) ? _selected : 0;
 		if (index < int(_visibleButtons.size())) {
 			_visibleButtons[index]->clicked(
@@ -174,7 +183,7 @@ base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 	}, row->lifetime());
 
 	base::install_event_filter(_searchField, [=](not_null<QEvent*> e) {
-		if (e->type() != QEvent::KeyPress) {
+		if (!isVisible() || e->type() != QEvent::KeyPress) {
 			return base::EventFilterResult::Continue;
 		}
 		const auto key = static_cast<QKeyEvent*>(e.get())->key();
@@ -190,9 +199,9 @@ base::weak_qptr<Ui::RpWidget> Search::createPinnedToTop(
 
 	if (!_pendingQuery.isEmpty()) {
 		_searchField->setText(base::take(_pendingQuery));
+	} else if (!_searchController->query().isEmpty()) {
+		rebuildResults(_searchController->query());
 	}
-
-	return base::make_weak(row);
 }
 
 void Search::setupContent() {

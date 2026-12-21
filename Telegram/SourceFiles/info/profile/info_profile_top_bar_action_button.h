@@ -19,6 +19,7 @@ struct TopBarActionButtonStyle {
 	QColor bgColor;
 	std::optional<QColor> fgColor;
 	std::optional<QColor> shadowColor;
+	int radius = 0;
 };
 
 class TopBarActionButton final : public Ui::RippleButton {
@@ -69,6 +70,7 @@ private:
 	const style::color *_lottieColor = nullptr;
 
 	QColor _bgColor;
+	int _radius = 0;
 	std::optional<QColor> _fgColor;
 	std::optional<QColor> _rippleColor;
 	bool _dragHover = false;

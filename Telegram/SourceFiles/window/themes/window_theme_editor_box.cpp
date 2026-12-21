@@ -823,6 +823,10 @@ struct CollectedData {
 	return { originalContent, originalParsed, parsed, background, accent };
 }
 
+QByteArray CollectForExport(const ParsedTheme &theme) {
+	return PackTheme(theme);
+}
+
 QByteArray CollectForExport(const QByteArray &palette) {
 	return PackTheme(CollectData(palette).parsed);
 }

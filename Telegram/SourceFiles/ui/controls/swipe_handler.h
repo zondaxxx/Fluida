@@ -52,7 +52,10 @@ struct SwipeHandlerArgs {
 	SwipeHandoff handoff;
 	Fn<bool(not_null<QWheelEvent*>)> skipWheelEvent;
 	rpl::lifetime *onLifetime = nullptr;
+	bool chat = false;
 };
+
+[[nodiscard]] int SwipeReplyIconX(QRect bubble, int width, int shift);
 
 void SetupSwipeHandler(SwipeHandlerArgs &&args);
 

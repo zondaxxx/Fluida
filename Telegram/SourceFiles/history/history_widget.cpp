@@ -189,6 +189,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/send_as_button.h"
 #include "ui/controls/send_button.h"
 #include "ui/controls/silent_toggle.h"
+#include "ui/controls/swipe_handler.h"
 #include "ui/effects/message_sending_animation_controller.h"
 #include "ui/effects/message_sending_text_flight.h"
 #include "ui/effects/ripple_animation.h"
@@ -236,8 +237,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "ayu/utils/telegram_helpers.h"
+#include "base/algorithm.h"
 #include "boxes/abstract_box.h"
+#include "styles/style_menu_icons.h"
+#include <cmath>
 
 
 namespace {
@@ -254,11 +260,78 @@ constexpr auto kSaveDraftTimeout = crl::time(1000);
 constexpr auto kSaveDraftAnywayTimeout = 5 * crl::time(1000);
 constexpr auto kSaveCloudDraftIdleTimeout = 14 * crl::time(1000);
 constexpr auto kRefreshSlowmodeLabelTimeout = crl::time(200);
+constexpr auto kWelcomeDuration = crl::time(1800);
 constexpr auto kCommonModifiers = 0
 	| Qt::ShiftModifier
 	| Qt::MetaModifier
 	| Qt::ControlModifier;
 const auto kPsaAboutPrefix = "cloud_lng_about_psa_";
+
+[[nodiscard]] QRect WelcomeBadge(QSize size) {
+	const auto side = st::fluidaWelcomeSize;
+	const auto total = side + st::fluidaWelcomeGap + st::msgServiceFont->height
+		+ 2 * st::historySendPadding;
+	return QRect(
+		(size.width() - side) / 2,
+		(size.height() - total) / 2,
+		side,
+		side);
+}
+
+void PaintWelcome(Painter &p, QSize size, float64 progress, bool channels) {
+	const auto badge = WelcomeBadge(size);
+	const auto font = st::msgServiceFont;
+	const auto pad = st::fluidaWelcomeGap;
+	const auto text = font->elided(
+		channels ? tr::lng_fluida_choose_channel(tr::now) : tr::lng_willbe_history(tr::now),
+		std::max(size.width() - 4 * pad, 0));
+	const auto width = font->width(text) + 2 * pad;
+	const auto height = font->height + 2 * st::historySendPadding;
+	const auto label = QRect(
+		(size.width() - width) / 2,
+		badge.y() + badge.height() + pad,
+		width,
+		height);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	p.setBrush(QColor(0, 0, 0, 172));
+	p.drawRoundedRect(label, height / 2., height / 2.);
+	p.setPen(Qt::white);
+	p.setFont(font->f);
+	p.drawText(label, Qt::AlignCenter, text);
+
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::windowBg);
+	p.drawEllipse(badge);
+	auto color = st::windowBgActive->c;
+	p.save();
+	p.translate(rect::center(QRectF(badge)));
+	const auto step = badge.width() / 24.;
+	p.scale(step, step);
+	const auto phase = progress * 5.2 - 2.2;
+	const auto tilt = .82 * std::cos(phase);
+	const auto lift = .46 * std::sin(phase) - .055;
+	for (auto j = -11; j <= 11; ++j) {
+		for (auto i = -11; i <= 11; ++i) {
+			const auto x = (i + .5 * (j & 1)) / 24.;
+			const auto y = j / 24.;
+			if (x * x + y * y > .225) {
+				continue;
+			}
+			const auto z = (y + tilt * x - lift
+				+ .06 * std::sin(6 * x + 2 * phase)) / .22;
+			const auto alpha = int(base::SafeRound(200 * std::exp(-z * z)));
+			if (alpha > 0) {
+				color.setAlpha(alpha);
+				p.setBrush(color);
+				p.drawEllipse(QPointF(24 * x, 24 * y), .4, .4);
+			}
+		}
+	}
+	p.restore();
+	const auto &icon = channels ? st::menuIconChannel : st::fluidaWelcomePlane;
+	icon.paintInCenter(p, badge, st::windowFg->c);
+}
 
 [[nodiscard]] rpl::producer<PeerData*> ActivePeerValue(
 		not_null<Window::SessionController*> controller) {
@@ -304,7 +377,12 @@ HistoryWidget::HistoryWidget(
 , _pullToNext(std::make_unique<HistoryView::PullToNextChannel>(
 	this,
 	_scroll.data(),
-	controller))
+	controller,
+	[=](int y) {
+		return (_list && !hasPendingResizedItems())
+			? _list->findViewForPinnedTracking(y)
+			: std::pair<HistoryView::Element*, int>();
+	}))
 , _supportAutocomplete(session().supportMode()
 	? object_ptr<Support::Autocomplete>(this, &session())
 	: nullptr)
@@ -344,7 +422,7 @@ HistoryWidget::HistoryWidget(
 	st::historyComposeButton)
 , _reportMessages(this, QString(), st::historyComposeButton)
 , _attachToggle(this, st::historyAttach)
-, _tabbedSelectorToggle(this, st::historyAttachEmoji)
+, _tabbedSelectorToggle(this, Ayu::ChatComposeStyle().emoji)
 , _botKeyboardShow(this, st::historyBotKeyboardShow)
 , _botKeyboardHide(this, st::historyBotKeyboardHide)
 , _botCommandStart(this, st::historyBotCommandStart)
@@ -356,7 +434,7 @@ HistoryWidget::HistoryWidget(
 , _forwardPanel(std::make_unique<ForwardPanel>([=] { updateField(); }))
 , _field(
 	this,
-	st::historyComposeField,
+	Ayu::ChatComposeStyle().field,
 	Ui::InputField::Mode::MultiLine,
 	tr::lng_message_ph())
 , _richDraftPreview(std::make_unique<HistoryView::Controls::RichDraftPreview>(
@@ -411,6 +489,22 @@ HistoryWidget::HistoryWidget(
 	_topBar->setVisualTabOrder(true);
 	_topBars->setVisualTabOrder(true);
 	_muteUnmute->setVisualTabOrder(true);
+
+	_send->setCircular(Ayu::Fluida::Enabled());
+	Ayu::Fluida::Changes() | rpl::on_next([=] {
+		_send->setCircular(Ayu::Fluida::Enabled());
+		updateControlsGeometry();
+		update();
+	}, lifetime());
+
+	_topBar->setGlassSource([=](int y) {
+		if (!_list || _scroll->isHidden() || hasPendingResizedItems()) {
+			return std::pair<HistoryView::Element*, QPoint>();
+		}
+		const auto [view, offset] = _list->findViewForPinnedTracking(
+			_scroll->scrollTop() + y - _scroll->y());
+		return std::pair(view, QPoint(_scroll->x(), y - offset));
+	});
 
 	session().downloaderTaskFinished() | rpl::on_next([=] {
 		update();
@@ -545,8 +639,13 @@ HistoryWidget::HistoryWidget(
 		fieldResized();
 	}, _field->lifetime());
 	_field->focusedChanges(
-	) | rpl::filter(rpl::mappers::_1) | rpl::on_next([=] {
-		fieldFocused();
+	) | rpl::on_next([=](bool focused) {
+		if (focused) {
+			fieldFocused();
+		}
+		if (_send->circular()) {
+			updateField();
+		}
 	}, _field->lifetime());
 	if (session().settings().shouldShowStashHint()) {
 		using StashHintManager = HistoryView::Controls::StashHintManager;
@@ -580,6 +679,13 @@ HistoryWidget::HistoryWidget(
 	controller->widget()->shownValue(
 	) | rpl::skip(1) | rpl::on_next([=] {
 		windowIsVisibleChanged();
+	}, lifetime());
+	shownValue() | rpl::on_next([=](bool shown) {
+		if (shown && !_list) {
+			animateWelcome();
+		} else {
+			_welcomeAnimation.stop();
+		}
 	}, lifetime());
 
 	initTabbedSelector();
@@ -633,7 +739,7 @@ HistoryWidget::HistoryWidget(
 		showPremiumToast(document);
 		return false;
 	});
-	InitMessageFieldFade(_field, st::historyComposeField.textBg);
+	InitMessageFieldFade(_field, _field->st().textBg);
 
 	setupFastButtonMode();
 	initAiButton();
@@ -2127,6 +2233,12 @@ void HistoryWidget::enqueueMessageHighlight(
 	_highlighter.enqueue(quote);
 }
 
+const Ui::ItemRevealAnimation *HistoryWidget::itemReveal(
+		not_null<HistoryItem*> item) const {
+	const auto i = _itemRevealAnimations.find(item);
+	return (i == end(_itemRevealAnimations)) ? nullptr : &i->second;
+}
+
 Ui::ChatPaintHighlight HistoryWidget::itemHighlight(
 		not_null<const HistoryItem*> item) const {
 	return _highlighter.state(item);
@@ -2548,6 +2660,7 @@ void HistoryWidget::fieldChanged() {
 	checkCharsCount();
 
 	updateSendButtonType();
+	const auto wasEmpty = _fieldIsEmpty;
 	if (!fieldHasSendText()) {
 		_fieldIsEmpty = true;
 	} else if (_fieldIsEmpty) {
@@ -2555,6 +2668,9 @@ void HistoryWidget::fieldChanged() {
 		if (_kbShown && (!_kbReplyTo || !forceReplyPending())) {
 			toggleKeyboard();
 		}
+	}
+	if (_send->circular() && wasEmpty != _fieldIsEmpty) {
+		updateField();
 	}
 	if (updateCmdStartShown()) {
 		updateControlsVisibility();
@@ -3503,6 +3619,8 @@ void HistoryWidget::showHistory(
 	}
 
 	_highlighter.clear();
+	_welcomeAnimation.stop();
+	_replyAnimation.stop();
 	controller()->sendingAnimation().clear();
 	_topToast.hide(anim::type::instant);
 	_hiddenSenderTooltip.hide();
@@ -3942,6 +4060,7 @@ void HistoryWidget::showHistory(
 		checkMessagesTTL();
 		clearFieldText();
 		doneShow();
+		animateWelcome();
 	}
 	updateForwarding();
 	updateOverStates(mapFromGlobal(QCursor::pos()));
@@ -5652,6 +5771,9 @@ void HistoryWidget::delayedShowAt(
 }
 
 void HistoryWidget::handleScroll() {
+	if (Ayu::ChatGlassEnabled()) {
+		_topBar->update();
+	}
 	if (!_itemsRevealHeight) {
 		preloadHistoryIfNeeded();
 	}
@@ -6164,14 +6286,15 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 		return;
 	}
 
-	const auto withPaymentApproved = [=](int approved) {
-		if (data.outdated && data.outdated()) {
+	const auto history = _history;
+	const auto withPaymentApproved = crl::guard(this, [=](int approved) {
+		if (_history != history || (data.outdated && data.outdated())) {
 			return;
 		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);
-	};
+	});
 	auto action = prepareSendAction(data.options);
 	const auto checked = checkSendPayment(
 		1 + int(_forwardPanel->items().size()),
@@ -6181,6 +6304,11 @@ void HistoryWidget::sendVoice(const VoiceToSend &data) {
 		return;
 	}
 
+	controller()->sendingAnimation().appendRecording(
+		_history->peer->id,
+		data.bytes.size(),
+		data.video,
+		data.snapshot);
 	session().api().sendVoiceMessage(
 		data.bytes,
 		data.waveform,
@@ -8007,8 +8135,10 @@ void HistoryWidget::moveFieldControls() {
 // (_attachDocument|_attachPhoto) _field (_ttlInfo) (_scheduled) (_giftToUser) (_silent|_cmdStart|_kbShow) (_toggleSuggestPost) (_kbHide|_tabbedSelectorToggle) _send
 // (_botStart|_unblock|_joinChannel|_muteUnmute|_reportMessages)
 
-	auto buttonsBottom = bottom - _attachToggle->height();
-	auto left = st::historySendRight;
+	const auto insets = HistoryView::Controls::FieldInsets(_send->circular());
+	const auto composeBottom = bottom - insets.outer;
+	const auto buttonsBottom = composeBottom - _attachToggle->height();
+	auto left = st::historySendRight + insets.left;
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsBottom + skip);
@@ -8025,17 +8155,18 @@ void HistoryWidget::moveFieldControls() {
 		_sendAs->moveToLeft(left, buttonsBottom);
 		left += _sendAs->width();
 	}
-	const auto fieldTop = bottom - fieldHeight() - st::historySendPadding;
+	const auto fieldTop = composeBottom - fieldHeight() - st::historySendPadding;
 	_field->moveToLeft(left, fieldTop);
 	_richDraftPreview->moveToLeft(left, fieldTop);
 	if (_fieldDisabled) {
-		_fieldDisabled->moveToLeft(
-			left,
-			bottom - fieldHeight() - st::historySendPadding);
+		_fieldDisabled->moveToLeft(left, fieldTop);
 	}
-	auto right = st::historySendRight;
-	_send->moveToRight(right, buttonsBottom); right += _send->width();
-	_voiceRecordBar->moveToLeft(0, bottom - _voiceRecordBar->height());
+	auto right = st::historySendRight + insets.outer;
+	_send->moveToRight(right, buttonsBottom);
+	right += _send->width() + insets.gap;
+	_voiceRecordBar->moveToLeft(
+		insets.outer,
+		composeBottom - _voiceRecordBar->height());
 	_tabbedSelectorToggle->moveToRight(right, buttonsBottom);
 	_botKeyboardHide->moveToRight(right, buttonsBottom);
 	right += (settings.showEmojiButtonInMessageField()
@@ -8108,13 +8239,18 @@ void HistoryWidget::updateFieldSize() {
 	const auto &settings = AyuSettings::getInstance();
 
 	const auto kbShowShown = _history && !_kbShown && _keyboard->hasMarkup();
+	const auto insets = HistoryView::Controls::FieldInsets(_send->circular());
 	auto fieldWidth = width()
+		- insets.outer
+		- insets.left
+		- insets.gap
+		- (_send->circular() ? st::historySendRight : 0)
 		- ((_replaceMedia || settings.showAttachButtonInMessageField())
 			? _attachToggle->width()
 			: 0)
 		- st::historySendRight
 		- _send->width()
-		- (settings.showEmojiButtonInMessageField()
+		- ((settings.showEmojiButtonInMessageField() || _kbShown)
 			? _tabbedSelectorToggle->width()
 			: 0);
 	if (_botMenu) {
@@ -8725,7 +8861,8 @@ void HistoryWidget::updateControlsGeometry() {
 		: 0;
 	const auto innerWidth = width - tabsLeftSkip;
 
-	_voiceRecordBar->resizeToWidth(width);
+	const auto side = HistoryView::Controls::FieldInsets(_send->circular()).outer;
+	_voiceRecordBar->resizeToWidth(width - 2 * side);
 
 	moveFieldControls();
 
@@ -9087,6 +9224,8 @@ void HistoryWidget::updateHistoryGeometry(
 	} else {
 		if (editingMessage() || _canSendMessages) {
 			newScrollHeight -= (fieldHeight() + 2 * st::historySendPadding);
+			newScrollHeight -= HistoryView::Controls::FieldInsets(
+				_send->circular()).outer;
 		} else if (_sendRestriction) {
 			newScrollHeight -= _sendRestriction->height();
 		}
@@ -9351,10 +9490,9 @@ void HistoryWidget::startItemRevealAnimations() {
 							animation,
 							height,
 							reveal ? reveal->height : nullptr);
-						animation.animation.start(
+						animation.start(
+							view,
 							[=] { revealItemsCallback(); },
-							0.,
-							1.,
 							reveal ? reveal->duration : st::itemRevealDuration,
 							reveal ? anim::linear : anim::easeOutCirc);
 						if (item->out() || _history->peer->isSelf()) {
@@ -9659,6 +9797,7 @@ int HistoryWidget::computeMaxFieldHeight() const {
 			? st::historyReplyHeight
 			: 0)
 		- (2 * st::historySendPadding)
+		- HistoryView::Controls::FieldInsets(_send->circular()).outer
 		- st::historyReplyHeight; // at least this height for history.
 	return std::min(st::historyComposeFieldMaxHeight, available);
 }
@@ -11092,6 +11231,16 @@ void HistoryWidget::setReplyFieldsFromProcessing() {
 				Data::WebPageDraft()));
 		}
 	} else {
+		auto source = QRect();
+		if (const auto view = item->mainView()
+			; view && _list && _send->circular() && _list->itemTop(view) >= 0) {
+			auto box = view->innerGeometry().translated(0, _list->itemTop(view));
+			if (const auto shift = _list->swipeTranslationFor(item->id.bare)) {
+				box.moveRight(Ui::Controls::SwipeReplyIconX(box, _list->width(), shift));
+			}
+			source = _list->mapToGlobal(box).intersected(
+				_scroll->mapToGlobal(_scroll->rect()));
+		}
 		_replyEditMsg = item;
 		_replyTo = id;
 		if (_replyTo) {
@@ -11115,6 +11264,16 @@ void HistoryWidget::setReplyFieldsFromProcessing() {
 		updateControlsVisibility();
 		updateControlsGeometry();
 		updateField();
+		if (_send->circular()
+			&& !_previewDrawPreview
+			&& !_suggestOptions
+			&& !_field->isHidden()) {
+			_replyAnimation.start(
+				this,
+				source,
+				QRect(0, _fieldBarCancel->y(), width(), st::historyReplyHeight),
+				[=] { updateField(); });
+		}
 		refreshTopBarActiveChat();
 	}
 
@@ -11263,6 +11422,7 @@ bool HistoryWidget::cancelReplyOrSuggest(bool lastKeyboardUsed) {
 bool HistoryWidget::cancelReply(bool lastKeyboardUsed) {
 	bool wasReply = false;
 	if (_replyTo) {
+		_replyAnimation.stop();
 		wasReply = true;
 
 		_processingReplyItem = _replyEditMsg = nullptr;
@@ -11884,7 +12044,34 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	}
 	p.setInactive(
 		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-	p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
+	const auto area = myrtlrect(0, backy, width(), backh);
+	if (_send->circular() && (!_field->isHidden() || isRecording())) {
+		if (area.intersects(rect)) {
+			HistoryView::Controls::PaintComposeCapsule(
+				p,
+				controller(),
+				area,
+				{},
+				backh - fieldHeight() - 2 * st::historySendPadding,
+				_send->width(),
+				_field->hasFocus() && !_fieldIsEmpty,
+				_replyTo && !_editMsgId && !_previewDrawPreview && !_suggestOptions);
+		}
+	} else if (Ayu::ChatGlassEnabled() && !_field->isHidden() && !isRecording()) {
+		if (area.intersects(rect)) {
+			Ayu::PaintGlassBar(p, controller(), area, {}, st::historyReplyBg->c);
+		}
+	} else {
+		p.fillRect(area, st::historyReplyBg);
+		if (st::historyReplyBg->c != st::historyComposeAreaBg->c) {
+			if (!_field->isHidden()) {
+				p.fillRect(_field->geometry(), st::historyComposeAreaBg);
+			}
+			if (!_tabbedSelectorToggle->isHidden()) {
+				p.fillRect(_tabbedSelectorToggle->geometry(), st::historyComposeAreaBg);
+			}
+		}
+	}
 
 	const auto media = (!_previewDrawPreview && drawMsgText)
 		? drawMsgText->media()
@@ -11954,6 +12141,10 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 			textTop + st::msgServiceNameFont->height,
 			elidedWidth);
 	} else if (_editMsgId || _replyTo || (!hasForward && _kbReplyTo)) {
+		p.save();
+		if (_replyTo && !_editMsgId) {
+			_replyAnimation.prepare(p, QRect(0, backy, width(), st::historyReplyHeight));
+		}
 		const auto now = crl::now();
 		const auto paused = p.inactive();
 		const auto pausedSpoiler = paused || On(PowerSaving::kChatSpoiler);
@@ -12061,6 +12252,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 						- _fieldBarCancel->width()
 						- st::msgReplyPadding.right()));
 		}
+		p.restore();
 	} else if (hasForward) {
 		st::historyForwardIcon.paint(
 			p,
@@ -12142,6 +12334,29 @@ void HistoryWidget::paintEditHeader(
 	}
 }
 
+void HistoryWidget::setChannelWelcome(bool channels) {
+	if (_channelWelcome != channels) {
+		_channelWelcome = channels;
+		if (!_list && !isHidden()) {
+			animateWelcome();
+			update();
+		}
+	}
+}
+
+void HistoryWidget::animateWelcome() {
+	if (Ayu::Fluida::Enabled()
+		&& !anim::Disabled()
+		&& !On(PowerSaving::kAnimations)
+		&& !On(PowerSaving::kChatBackground)) {
+		_welcomeAnimation.start(
+			[=] { update(WelcomeBadge(size())); },
+			0.,
+			1.,
+			kWelcomeDuration);
+	}
+}
+
 bool HistoryWidget::paintShowAnimationFrame() {
 	if (_showAnimation) {
 		auto p = QPainter(this);
@@ -12180,6 +12395,8 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 				drawField(p, clip);
 			}
 		}
+	} else if (Ayu::Fluida::Enabled()) {
+		PaintWelcome(p, size(), _welcomeAnimation.value(1.), _channelWelcome);
 	} else {
 		const auto w = 0
 			+ st::msgServiceFont->width(tr::lng_willbe_history(tr::now))

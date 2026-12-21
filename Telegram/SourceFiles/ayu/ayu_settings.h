@@ -369,6 +369,13 @@ public:
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
 	[[nodiscard]] bool streamerMode() const { return _streamerMode.current(); }
 	[[nodiscard]] bool liquidGlass() const { return _liquidGlass.current(); }
+	[[nodiscard]] int glassTransparency() const {
+		return _glassTransparency.current();
+	}
+	[[nodiscard]] int glassBlur() const { return _glassBlur.current(); }
+	[[nodiscard]] int glassRoundness() const { return _glassRoundness.current(); }
+	[[nodiscard]] int glassSpacing() const { return _glassSpacing.current(); }
+	[[nodiscard]] int glassHighlights() const { return _glassHighlights.current(); }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -462,6 +469,11 @@ public:
 	void setSingleCornerRadius(bool val);
 	void setStreamerMode(bool val);
 	void setLiquidGlass(bool val);
+	void setGlassTransparency(int value);
+	void setGlassBlur(int value);
+	void setGlassRoundness(int value);
+	void setGlassSpacing(int value);
+	void setGlassHighlights(int value);
 
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeValue() const { return _useGlobalGhostMode.value(); }
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeChanges() const { return _useGlobalGhostMode.changes(); }
@@ -649,6 +661,9 @@ public:
 	[[nodiscard]] rpl::producer<bool> streamerModeChanges() const { return _streamerMode.changes(); }
 	[[nodiscard]] rpl::producer<bool> liquidGlassValue() const { return _liquidGlass.value(); }
 	[[nodiscard]] rpl::producer<bool> liquidGlassChanges() const { return _liquidGlass.changes(); }
+	[[nodiscard]] rpl::producer<int> glassRoundnessValue() const {
+		return _glassRoundness.value();
+	}
 
 	friend void to_json(nlohmann::json &j, const AyuSettings &s);
 	friend void from_json(const nlohmann::json &j, AyuSettings &s);
@@ -750,11 +765,16 @@ private:
 	rpl::variable<int> _avatarCorners = 23;
 	rpl::variable<bool> _singleCornerRadius = false;
 	rpl::variable<bool> _streamerMode = false;
-#ifdef Q_OS_MAC
+#if defined Q_OS_MAC || defined Q_OS_WIN
 	rpl::variable<bool> _liquidGlass = true;
-#else // Q_OS_MAC
+#else // Q_OS_MAC || Q_OS_WIN
 	rpl::variable<bool> _liquidGlass = false;
-#endif // Q_OS_MAC
+#endif // Q_OS_MAC || Q_OS_WIN
+	rpl::variable<int> _glassTransparency = 85;
+	rpl::variable<int> _glassBlur = 50;
+	rpl::variable<int> _glassRoundness = 85;
+	rpl::variable<int> _glassSpacing = 50;
+	rpl::variable<int> _glassHighlights = 75;
 
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;

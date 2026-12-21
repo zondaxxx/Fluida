@@ -425,10 +425,9 @@ void Widget::selectionAction(SelectionAction action) {
 }
 
 rpl::producer<QString> Widget::title() {
-	const auto peer = controller()->key().storiesPeer();
 	return (controller()->key().storiesAlbumId() == ArchiveId())
 		? tr::lng_stories_archive_title()
-		: (peer && peer->isSelf())
+		: _inner->hasFlexibleTopBar()
 		? tr::lng_menu_my_profile()
 		: tr::lng_stories_my_title();
 }

@@ -7,71 +7,64 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_shared_media.h"
 
-#include <rpl/map.h>
-
 namespace Storage {
 
-auto SharedMedia::enforceLists(Key key)
--> std::map<Key, SharedMedia::Lists>::iterator {
-	auto result = _lists.find(key);
-	if (result != _lists.end()) {
-		return result;
-	}
-	result = _lists.emplace(key, Lists {}).first;
-	for (auto index = 0; index != kSharedMediaTypeCount; ++index) {
-		const auto &list = result->second[index];
-		auto type = static_cast<SharedMediaType>(index);
-
-		list.sliceUpdated(
-		) | rpl::map([=](const SparseIdsSliceUpdate &update) {
-			return SharedMediaSliceUpdate(
-				key.peerId,
-				key.topicRootId,
-				key.monoforumPeerId,
-				type,
-				update);
-		}) | rpl::start_to_stream(_sliceUpdated, _lifetime);
-	}
-	return result;
+void SharedMedia::fireUpdate(
+		Key key,
+		SharedMediaType type,
+		const SparseIdsSliceUpdate &update) {
+	_sliceUpdated.fire(SharedMediaSliceUpdate(
+		key.peerId,
+		key.topicRootId,
+		key.monoforumPeerId,
+		type,
+		update));
 }
 
 void SharedMedia::add(SharedMediaAddNew &&query) {
-	const auto addByIt = [&](const auto i) {
+	const auto add = [&](Key key) {
 		for (auto index = 0; index != kSharedMediaTypeCount; ++index) {
-			auto type = static_cast<SharedMediaType>(index);
+			const auto type = static_cast<SharedMediaType>(index);
 			if (query.types.test(type)) {
-				i->second[index].addNew(query.messageId);
+				const auto i = _lists.find(key);
+				if (i == end(_lists)) {
+					return;
+				}
+				const auto update = i->second[index].applyNew(query.messageId);
+				fireUpdate(key, type, update);
 			}
 		}
 	};
-	addByIt(enforceLists({ query.peerId, MsgId(0) }));
-	const auto topicIt = query.topicRootId
-		? _lists.find({ query.peerId, query.topicRootId })
-		: end(_lists);
-	if (topicIt != end(_lists)) {
-		addByIt(topicIt);
+	const auto key = Key{ query.peerId };
+	_lists.try_emplace(key);
+	add(key);
+	if (query.topicRootId) {
+		add({ query.peerId, query.topicRootId });
 	}
-	const auto monoforumPeerIt = query.monoforumPeerId
-		? _lists.find({ query.peerId, MsgId(), query.monoforumPeerId })
-		: end(_lists);
-	if (monoforumPeerIt != end(_lists)) {
-		addByIt(monoforumPeerIt);
+	if (query.monoforumPeerId) {
+		add({ query.peerId, MsgId(), query.monoforumPeerId });
 	}
 }
 
 void SharedMedia::add(SharedMediaAddExisting &&query) {
-	auto peerIt = enforceLists({
+	const auto key = Key{
 		query.peerId,
 		query.topicRootId,
 		query.monoforumPeerId,
-	});
+	};
+	_lists.try_emplace(key);
 	for (auto index = 0; index != kSharedMediaTypeCount; ++index) {
-		auto type = static_cast<SharedMediaType>(index);
+		const auto type = static_cast<SharedMediaType>(index);
 		if (query.types.test(type)) {
-			peerIt->second[index].addExisting(
+			const auto i = _lists.find(key);
+			if (i == end(_lists)) {
+				return;
+			}
+			const auto update = i->second[index].applyExisting(
 				query.messageId,
 				query.noSkipRange,
 				query.incrementCount);
+			fireUpdate(key, type, update);
 		}
 	}
 }
@@ -79,16 +72,17 @@ void SharedMedia::add(SharedMediaAddExisting &&query) {
 void SharedMedia::add(SharedMediaAddSlice &&query) {
 	Expects(IsValidSharedMediaType(query.type));
 
-	auto peerIt = enforceLists({
+	const auto key = Key{
 		query.peerId,
 		query.topicRootId,
 		query.monoforumPeerId,
-	});
-	auto index = static_cast<int>(query.type);
-	peerIt->second[index].addSlice(
-		std::move(query.messageIds),
+	};
+	const auto index = static_cast<int>(query.type);
+	const auto update = _lists[key][index].applySlice(
+		query.messageIds,
 		query.noSkipRange,
 		query.count);
+	fireUpdate(key, query.type, update);
 }
 
 void SharedMedia::remove(SharedMediaRemoveOne &&query) {

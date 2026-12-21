@@ -145,6 +145,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "base/unixtime.h"
 
 
@@ -390,6 +392,7 @@ ChatWidget::ChatWidget(
 , _composeControls(std::make_unique<ComposeControls>(
 	this,
 	ComposeControlsDescriptor{
+		.stOverride = &Ayu::ChatComposeStyle(),
 		.show = controller->uiShow(),
 		.unavailableEmojiPasted = [=](not_null<DocumentData*> emoji) {
 			listShowPremiumToast(emoji);
@@ -469,6 +472,11 @@ ChatWidget::ChatWidget(
 	this,
 	_scroll.get(),
 	controller,
+	[=](int y) {
+		return _inner
+			? _inner->findViewForPinnedTracking(y)
+			: std::pair<Element*, int>();
+	},
 	[=] {
 		return _inner
 			&& _inner->loadedAtBottomKnown()
@@ -506,6 +514,14 @@ ChatWidget::ChatWidget(
 
 	refreshTopBarActiveChat();
 
+	_topBar->setGlassSource([=](int y) {
+		if (!_inner || _scroll->isHidden()) {
+			return std::pair<Element*, QPoint>();
+		}
+		const auto [view, offset] = _inner->findViewForPinnedTracking(
+			_scroll->scrollTop() + y - _scroll->y());
+		return std::pair(view, QPoint(_scroll->x(), y - offset));
+	});
 	_topBar->move(0, 0);
 	_topBar->resizeToWidth(width());
 	_topBar->show();
@@ -2080,6 +2096,7 @@ void ChatWidget::setupSwipeReplyAndBack() {
 				_inner->mapFromGlobal(event->globalPosition().toPoint()),
 				delta.x());
 		},
+		.chat = true,
 	});
 }
 
@@ -2484,14 +2501,14 @@ void ChatWidget::send() {
 }
 
 void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
-	const auto withPaymentApproved = [=](int approved) {
+	const auto withPaymentApproved = crl::guard(this, [=](int approved) {
 		if (data.outdated && data.outdated()) {
 			return;
 		}
 		auto copy = data;
 		copy.options.starsApproved = approved;
 		sendVoice(copy);
-	};
+	});
 	auto action = prepareSendAction(data.options);
 	const auto checked = checkSendPayment(
 		1 + int(_composeControls->forwardItems().size()),
@@ -2501,6 +2518,11 @@ void ChatWidget::sendVoice(const ComposeControls::VoiceToSend &data) {
 		return;
 	}
 
+	controller()->sendingAnimation().appendRecording(
+		_peer->id,
+		data.bytes.size(),
+		data.video,
+		data.snapshot);
 	session().api().sendVoiceMessage(
 		data.bytes,
 		data.waveform,
@@ -4374,7 +4396,21 @@ bool ChatWidget::confirmSendingFiles(
 }
 
 void ChatWidget::replyToMessage(FullReplyTo id) {
-	_composeControls->replyToMessage(std::move(id));
+	auto source = QRect();
+	if (_inner && Ayu::Fluida::Enabled()) {
+		const auto item = session().data().message(id.messageId);
+		const auto view = item ? _inner->viewByPosition(item->position()) : nullptr;
+		if (view && view->data() == item) {
+			auto box = view->innerGeometry().translated(0, _inner->itemTop(view));
+			if (const auto shift = _gestureHorizontal.visualTranslationFor(
+					item->id.bare)) {
+				box.moveRight(Ui::Controls::SwipeReplyIconX(box, _inner->width(), shift));
+			}
+			source = _inner->mapToGlobal(box).intersected(
+				_scroll->mapToGlobal(_scroll->rect()));
+		}
+	}
+	_composeControls->replyToMessage(std::move(id), source);
 	refreshTopBarActiveChat();
 }
 
@@ -4823,7 +4859,7 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	const auto aboveHeight = _topBar->height();
+	const auto aboveHeight = Ayu::ChatGlassEnabled() ? 0 : _topBar->height();
 	const auto bg = e->rect().intersected(
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
 	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
@@ -4863,6 +4899,9 @@ bool ChatWidget::isChoosingTheme() const {
 void ChatWidget::onScroll() {
 	if (_skipScrollEvent) {
 		return;
+	}
+	if (Ayu::ChatGlassEnabled()) {
+		_topBar->update();
 	}
 	if (!_synteticScrollEvent) {
 		_lastUserScrolled = crl::now();

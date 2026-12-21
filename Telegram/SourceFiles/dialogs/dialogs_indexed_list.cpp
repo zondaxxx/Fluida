@@ -37,6 +37,16 @@ RowsByLetter IndexedList::addToEnd(Key key) {
 	return result;
 }
 
+void IndexedList::updateCategoryRow(Key key, bool include) {
+	if (!include) {
+		_list.remove(key);
+	} else if (const auto row = _list.getRow(key)) {
+		_list.adjustByDate(row);
+	} else {
+		_list.addToEnd(key);
+	}
+}
+
 Row *IndexedList::addByName(Key key) {
 	if (const auto row = _list.getRow(key)) {
 		return row;

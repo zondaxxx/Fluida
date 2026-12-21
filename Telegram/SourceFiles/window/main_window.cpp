@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/sandbox.h"
 #include "core/shortcuts.h"
 #include "core/update_channel.h"
+#include "core/version.h"
 #include "data/data_forum_topic.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
@@ -65,6 +66,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/ayu_logo.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 
 
 namespace Window {
@@ -418,7 +421,8 @@ QImage WithSmallCounter(QImage image, CounterLayerArgs &&args) {
 }
 
 MainWindow::MainWindow(not_null<Controller*> controller)
-: _controller(controller)
+: Ui::RpWindow(Ayu::SupportsWindowGlass())
+, _controller(controller)
 , _positionUpdatedTimer([=] { savePosition(); })
 , _outdated(Ui::CreateOutdatedBar(body(), cWorkingDir()))
 , _screenReaderBar(Ui::CreateScreenReaderBar(body(), [=] {
@@ -436,6 +440,11 @@ MainWindow::MainWindow(not_null<Controller*> controller)
 	}));
 }))
 , _body(body()) {
+	if (Ayu::SupportsWindowGlass()) {
+		paintRequest() | rpl::on_next([=](QRect clip) {
+			QPainter(this).fillRect(clip, QColor::fromRgb(st::windowBg->c.rgb()));
+		}, lifetime());
+	}
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		updatePalette();
@@ -693,6 +702,13 @@ void MainWindow::activate() {
 	}
 }
 
+void MainWindow::setLiquidGlassActive(bool active) {
+	if (property(Ayu::kGlassActive).toBool() != active) {
+		setProperty(Ayu::kGlassActive, active);
+		Ui::ForceFullRepaint(this);
+	}
+}
+
 void MainWindow::updatePalette() {
 	Ui::ForceFullRepaint(this);
 
@@ -703,6 +719,10 @@ void MainWindow::updatePalette() {
 
 int MainWindow::computeMinWidth() const {
 	auto result = st::windowMinWidth;
+	if (Platform::IsMac() && isPrimary() && sessionController()
+		&& Ayu::Fluida::Enabled()) {
+		result += st::fluidaMacSidebarWidth;
+	}
 	if (_rightColumn) {
 		result += _rightColumn->width();
 	}
@@ -1002,7 +1022,7 @@ void MainWindow::updateTitle() {
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
 	if (!thread || settings.hideChatName) {
-		const auto title = user.isEmpty() ? u"AyuGram"_q : user;
+		const auto title = user.isEmpty() ? AppDisplayName.utf16() : user;
 		setDialogTitle(title + added + suffix, thread);
 		return;
 	}

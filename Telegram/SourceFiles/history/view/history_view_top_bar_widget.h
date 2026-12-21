@@ -47,6 +47,7 @@ struct StartOutgoingCallArgs;
 
 namespace HistoryView {
 
+class Element;
 class SendActionPainter;
 
 [[nodiscard]] QString SwitchToChooseFromQuery();
@@ -67,6 +68,9 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller);
 	~TopBarWidget();
+
+	using GlassSource = Fn<std::pair<Element*, QPoint>(int)>;
+	void setGlassSource(GlassSource lookup);
 
 	[[nodiscard]] Main::Session &session() const;
 
@@ -150,6 +154,7 @@ private:
 	[[nodiscard]] bool rootChatsListBar() const;
 	[[nodiscard]] bool communityChatsListBar() const;
 	[[nodiscard]] bool communityUserpicShown() const;
+	[[nodiscard]] bool fluidaHistory() const;
 	[[nodiscard]] const style::UserpicButton &infoButtonStyle() const;
 	void refreshInfoButton();
 	void updateInfoButtonVisibility();
@@ -216,6 +221,7 @@ private:
 	[[nodiscard]] bool showSelectedActions() const;
 
 	const not_null<Window::SessionController*> _controller;
+	GlassSource _glassSource;
 	const bool _primaryWindow = false;
 	ActiveChat _activeChat;
 	QString _customTitleText;
@@ -256,6 +262,7 @@ private:
 	object_ptr<Ui::AbstractButton> _info = { nullptr };
 
 	object_ptr<Ui::IconButton> _call;
+	object_ptr<Ui::IconButton> _videoCall;
 	object_ptr<Ui::IconButton> _groupCall;
 	object_ptr<Ui::IconButton> _search;
 	object_ptr<Ui::IconButton> _infoToggle;
@@ -266,6 +273,7 @@ private:
 	base::weak_qptr<Ui::IconButton> _menuButton;
 
 	object_ptr<RpWidget> _membersShowArea = { nullptr };
+	object_ptr<RpWidget> _windowDrag = { nullptr };
 	rpl::event_stream<bool> _membersShowAreaActive;
 
 	float64 _narrowRatio = 0.;

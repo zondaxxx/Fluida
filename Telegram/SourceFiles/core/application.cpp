@@ -121,6 +121,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_infra.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/settings/fluida_picker.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
@@ -172,6 +174,7 @@ struct Application::Private {
 	UiIntegration uiIntegration;
 	Settings settings;
 	std::unique_ptr<ProxyRotationManager> proxyRotation;
+	bool backgroundStarted = false;
 };
 
 Application::Application()
@@ -369,7 +372,6 @@ void Application::run() {
 	Ui::PreloadTextSpoilerMask(_lifetime);
 	startShortcuts();
 	startEmojiImageLoader();
-	startSystemDarkModeViewer();
 	Media::Player::start(_audio.get());
 	Media::Encode::ClearStaleTempFiles();
 	Storage::ClearStaleArchiveFiles();
@@ -472,6 +474,10 @@ void Application::run() {
 
 	if (!_lastActivePrimaryWindow->locked() && cStartToSettings()) {
 		_lastActivePrimaryWindow->showSettings();
+	} else if (!_lastActivePrimaryWindow->locked()
+		&& cLaunchMode() == LaunchModeNormal
+		&& !cStartInTray()) {
+		::Settings::ShowFluidaSetup(_lastActivePrimaryWindow);
 	}
 
 	_lastActivePrimaryWindow->updateIsActiveFocus();
@@ -581,7 +587,12 @@ void Application::startDomain() {
 
 void Application::startSettingsAndBackground() {
 	Local::rewriteSettingsIfNeeded();
-	Window::Theme::Background()->start();
+	if (!_private->backgroundStarted) {
+		_private->backgroundStarted = true;
+		Window::Theme::Background()->start();
+		Ayu::Fluida::Start(_lifetime);
+		startSystemDarkModeViewer();
+	}
 	checkSystemDarkMode();
 	Ui::SetScreenReaderModeDisabled(
 		settings().readPref<bool>(kScreenReaderModeDisabledKey));
@@ -593,7 +604,22 @@ void Application::checkSystemDarkMode() {
 	const auto needToSwitch = darkModeEnabled
 		&& maybeDarkMode
 		&& (*maybeDarkMode != Window::Theme::IsNightMode());
-	if (needToSwitch) {
+	if (!needToSwitch || Window::Theme::Background()->editingTheme()) {
+		return;
+	} else if (Window::Theme::AreTestingTheme()) {
+		using Update = Window::Theme::BackgroundUpdate;
+		Window::Theme::Background()->updates(
+		) | rpl::filter([](const Update &update) {
+			return (update.type == Update::Type::ApplyingTheme)
+				|| (update.type == Update::Type::RevertingTheme);
+		}) | rpl::take(1) | rpl::on_next([=] {
+			crl::on_main(this, [=] { checkSystemDarkMode(); });
+		}, _lifetime);
+	} else if (Ayu::Fluida::Enabled()) {
+		if (!Ayu::Fluida::SwitchLightMode(*maybeDarkMode)) {
+			LOG(("Fluida: could not switch to the system appearance."));
+		}
+	} else {
 		Window::Theme::ToggleNightMode();
 		Window::Theme::KeepApplied();
 	}
@@ -1012,6 +1038,9 @@ void Application::badMtprotoConfigurationError(const MTP::ProxyData &proxy) {
 void Application::startLocalStorage() {
 	Ui::GL::DetectLastCheckCrash();
 	Local::start();
+	if (!Local::oldSettingsVersion()) {
+		AyuSettings::load();
+	}
 	_saveSettingsTimer.emplace([=] { saveSettings(); });
 	settings().saveDelayedRequests() | rpl::on_next([=] {
 		saveSettingsDelayed();
@@ -2259,7 +2288,7 @@ void Application::RegisterUrlScheme() {
 		.arguments = arguments,
 		.protocol = u"tg"_q,
 		.protocolName = u"Telegram Link"_q,
-		.shortAppName = u"AyuGram"_q,
+		.shortAppName = AppName.utf16(),
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),

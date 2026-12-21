@@ -55,6 +55,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 
 // AyuGram includes
+#include "ayu/ui/fluida.h"
 #include "ayu/ui/components/saved_music.h"
 
 
@@ -284,7 +285,9 @@ void InnerWidget::setupTop() {
 	} else if (albumId == Data::kStoriesAlbumIdArchive) {
 		createAboutArchive();
 	} else if (_isStackBottom || _myProfile) {
-		if (_peer->isSelf()) {
+		if (_peer->isSelf() && Ayu::Fluida::ProfileCardEnabled()) {
+			createButtons();
+		} else if (_peer->isSelf()) {
 			createProfileTop();
 		} else if (_peer->owner().stories().hasArchive(_peer)
 			|| ::Media::Stories::CanPostStory(_peer)) {
@@ -537,7 +540,8 @@ object_ptr<Ui::SlideWrap<>> InnerWidget::makeGiftsButton() {
 bool InnerWidget::hasFlexibleTopBar() const {
 	return (_controller->key().storiesAlbumId() != Stories::ArchiveId()
 		&& _controller->key().storiesPeer()
-		&& _controller->key().storiesPeer()->isSelf());
+		&& _controller->key().storiesPeer()->isSelf()
+		&& !Ayu::Fluida::ProfileCardEnabled());
 }
 
 base::weak_qptr<Ui::RpWidget> InnerWidget::createPinnedToTop(

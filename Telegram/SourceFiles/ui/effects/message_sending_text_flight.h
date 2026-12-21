@@ -24,6 +24,10 @@ class InputField;
 	const TextWithTags &sending,
 	MsgId localId,
 	bool scheduled);
+[[nodiscard]] base::unique_qptr<RpWidget> ShowSendingPreview(
+	not_null<RpWidget*> parent,
+	QRect globalGeometry,
+	const QImage &frame);
 [[nodiscard]] base::unique_qptr<RpWidget> ShowSendingFieldText(
 	not_null<RpWidget*> parent,
 	const MessageSendingAnimationFrom::FieldText &source);
@@ -82,12 +86,13 @@ private:
 		float64 progress) const;
 
 	SendingInfoTo _toInfo;
-	const QImage _source;
+	QImage _source;
 	const QRect _sourceRect;
 	QRect _textRect;
 	QRect _bounds;
 	QSize _viewSize;
 	std::optional<Morph> _morph;
+	const crl::time _duration;
 	const QPoint _start;
 	QPoint _position;
 	std::optional<QPoint> _target;

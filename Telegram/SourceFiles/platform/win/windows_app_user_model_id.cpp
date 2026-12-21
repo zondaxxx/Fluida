@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "platform/win/windows_toast_activator.h"
 #include "base/platform/win/base_windows_winrt.h"
 #include "core/launcher.h"
+#include "core/version.h"
 
 #include <propvarutil.h>
 #include <propkey.h>
@@ -213,7 +214,11 @@ void CleanupShortcut() {
 		return;
 	}
 
-	QString path = systemShortcutPath() + u"AyuGram.lnk"_q;
+	const auto folder = systemShortcutPath();
+	auto path = folder + AppDisplayName.utf16() + u".lnk"_q;
+	if (!QFile::exists(path)) {
+		path = folder + u"AyuGram.lnk"_q;
+	}
 	std::wstring p = QDir::toNativeSeparators(path).toStdWString();
 
 	DWORD attributes = GetFileAttributes(p.c_str());
@@ -345,10 +350,20 @@ bool checkInstalled(QString path = {}) {
 		}
 	}
 
-	const auto installed = u"AyuGram Desktop/AyuGram.lnk"_q;
-	const auto old = u"AyuGram for Windows/AyuGram.lnk"_q;
-	return validateShortcutAt(path + installed)
-		|| validateShortcutAt(path + old);
+	const auto name = AppDisplayName.utf16();
+	const auto shortcut = '/' + name + u".lnk"_q;
+	const auto installed = {
+		name + shortcut,
+		AppName.utf16() + shortcut,
+		u"AyuGram Desktop/AyuGram.lnk"_q,
+		u"AyuGram for Windows/AyuGram.lnk"_q,
+	};
+	for (const auto &entry : installed) {
+		if (validateShortcutAt(path + entry)) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool ValidateShortcut() {
@@ -358,7 +373,7 @@ bool ValidateShortcut() {
 	}
 
 	if (cAlphaVersion()) {
-		path += u"AyuGramAlpha.lnk"_q;
+		path += AppDisplayName.utf16() + u"Alpha.lnk"_q;
 		if (validateShortcutAt(path)) {
 			return true;
 		}
@@ -367,8 +382,9 @@ bool ValidateShortcut() {
 			return true;
 		}
 
-		path += u"AyuGram.lnk"_q;
-		if (validateShortcutAt(path)) {
+		const auto old = path + u"AyuGram.lnk"_q;
+		path += AppDisplayName.utf16() + u".lnk"_q;
+		if (validateShortcutAt(path) || validateShortcutAt(old)) {
 			return true;
 		}
 	}

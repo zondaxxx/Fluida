@@ -110,21 +110,13 @@ QString PhoneWidget::accessibilityName() {
 }
 
 void PhoneWidget::setupQrLogin() {
-	const auto qrLogin = Ui::CreateChild<Ui::LinkButton>(
-		this,
-		tr::lng_phone_to_qr(tr::now));
+	const auto qrLogin = createLoginLink(QString(), st::introQrLoginLinkTop);
+	tr::lng_phone_to_qr() | rpl::on_next([=](const QString &text) {
+		qrLogin->setText(text);
+	}, qrLogin->lifetime());
 	qrLogin->show();
 
 	DEBUG_LOG(("PhoneWidget.qrLogin link created and shown."));
-
-	rpl::combine(
-		sizeValue(),
-		qrLogin->widthValue()
-	) | rpl::on_next([=](QSize size, int qrLoginWidth) {
-		qrLogin->moveToLeft(
-			(size.width() - qrLoginWidth) / 2,
-			contentTop() + st::introQrLoginLinkTop);
-	}, qrLogin->lifetime());
 
 	qrLogin->setClickedCallback([=] {
 		goNextOrBack<QrWidget>();

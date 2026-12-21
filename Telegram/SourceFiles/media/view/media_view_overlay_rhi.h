@@ -96,6 +96,7 @@ private:
 	};
 
 	[[nodiscard]] bool createPipelines();
+	void releaseMediaResources();
 	void validateControlsFade();
 	void validateControls();
 	void invalidateControls();

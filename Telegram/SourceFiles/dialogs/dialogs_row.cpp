@@ -42,6 +42,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fluida.h"
 
 
 namespace Dialogs {
@@ -354,9 +355,19 @@ void BasicRow::addRipple(
 		QSize size,
 		Fn<void()> updateCallback) {
 	if (!_ripple) {
+		const auto rounded = Ayu::Fluida::Mono()
+			&& size.height() >= st::dialogsRowHeight;
+		auto mask = rounded
+			? Ui::RippleAnimation::MaskByDrawer(size, false, [=](QPainter &p) {
+				const auto rect = QRect(QPoint(), size).marginsRemoved(
+					st::fluidaDialogInset);
+				const auto radius = st::fluidaDialogRadius;
+				p.drawRoundedRect(rect, radius, radius);
+			})
+			: Ui::RippleAnimation::RectMask(size);
 		addRippleWithMask(
 			origin,
-			Ui::RippleAnimation::RectMask(size),
+			std::move(mask),
 			std::move(updateCallback));
 	} else {
 		_ripple->add(origin);

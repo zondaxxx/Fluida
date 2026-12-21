@@ -290,7 +290,7 @@ public:
 	void cancelEditMessage();
 	void maybeCancelEditMessage(); // Confirm if changed and cancel.
 
-	void replyToMessage(FullReplyTo id);
+	void replyToMessage(FullReplyTo id, QRect globalSource = {});
 	void cancelReplyMessage();
 
 	void updateForwarding();

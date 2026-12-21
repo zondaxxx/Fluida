@@ -1,0 +1,99 @@
+using "ui/basic.style";
+using "ui/widgets/widgets.style";
+using "ui/controls/userpic_button.style";
+using "info/info.style";
+
+fluidaHomeWide: 960px;
+fluidaHomeStack: 610px;
+fluidaHomeMaxWidth: 1300px;
+fluidaHomeInset: 16px;
+fluidaHomeSmallInset: 10px;
+fluidaHomeBanner: 226px;
+fluidaHomeSmallBanner: 156px;
+fluidaHomeRadius: 26px;
+fluidaHomeSmallRadius: 18px;
+fluidaHomeChip: 38px;
+fluidaHomeChipInset: 21px;
+fluidaHomeChipWidth: 94px;
+fluidaHomeChipPad: 10px;
+fluidaHomeChipFont: font(15px semibold);
+fluidaHomeDot: 3px;
+fluidaHomeDotSkip: 7px;
+fluidaHomePhoto: UserpicButton(defaultUserpicButton) {
+	size: size(156px, 156px);
+	photoSize: 156px;
+}
+fluidaHomeRim: 6px;
+fluidaHomeLift: 4px;
+fluidaHomeRevealLift: 24px;
+fluidaHomeStoryRise: 34px;
+fluidaHomeAddSize: 32px;
+fluidaHomeAddRim: 4px;
+fluidaHomePlusSize: 14px;
+fluidaHomeStroke: 2px;
+fluidaHomeLeft: 58px;
+fluidaHomeRight: 42px;
+fluidaHomeCompactSide: 24px;
+fluidaHomeContent: 302px;
+fluidaHomeCompactContent: 218px;
+fluidaHomeColumnGap: 52px;
+fluidaHomePhotoGap: 22px;
+fluidaHomeGap: 12px;
+fluidaHomeTextGap: 6px;
+fluidaHomeDetailGap: 30px;
+fluidaHomeName: FlatLabel(defaultFlatLabel) {
+	maxHeight: 41px;
+	textFg: windowBoldFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(34px bold);
+	}
+}
+fluidaHomeCompactName: FlatLabel(fluidaHomeName) {
+	maxHeight: 32px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(26px bold);
+	}
+}
+fluidaHomeBio: FlatLabel(defaultFlatLabel) {
+	minWidth: fluidaHomeCompactContent;
+	textFg: windowFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(17px);
+		lineHeight: 24px;
+	}
+}
+fluidaHomeBadge: InfoPeerBadge(infoPeerBadge) {
+	position: point(8px, 0px);
+}
+fluidaHomeUsername: font(17px semibold);
+fluidaHomeUsernameHeight: 28px;
+fluidaHomeLocalTag: font(12px semibold);
+fluidaHomeLocalHeight: 24px;
+fluidaHomeAction: 45px;
+fluidaHomeActionTop: 26px;
+fluidaHomeActionWidth: 166px;
+fluidaHomeCompactActionWidth: 130px;
+fluidaHomeTabHeight: 45px;
+fluidaHomeTabGap: 40px;
+fluidaHomeTabFont: font(17px semibold);
+fluidaHomeCompactTabFont: font(15px semibold);
+fluidaHomeIndicator: 3px;
+fluidaHomeStoryTop: 14px;
+fluidaHomeStoryHeight: 316px;
+fluidaHomeStoryWidth: 208px;
+fluidaHomeStoryMin: 164px;
+fluidaHomeStoryGap: 11px;
+fluidaHomeCountHeight: 25px;
+fluidaHomeCountFont: font(12px semibold);
+fluidaHomeViews: icon {{ "history_views", windowFg }};
+fluidaHomeMusicHeight: 68px;
+fluidaHomeMusicArt: 46px;
+fluidaHomeMusicRadius: 16px;
+fluidaHomeArtRadius: 9px;
+fluidaHomeMusicTitle: font(15px semibold);
+fluidaHomeArtist: font(13px);
+fluidaHomePlaySize: 34px;
+fluidaHomePlay: icon {{ "player/player_play", windowFg }};
+fluidaHomePause: icon {{ "player/player_pause", windowFg }};
+fluidaHomeLinkHeight: 36px;
+fluidaHomeLinkFont: font(15px semibold);

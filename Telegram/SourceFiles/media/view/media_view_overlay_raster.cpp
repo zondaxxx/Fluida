@@ -15,6 +15,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_media_view.h"
 
+#include <QtGui/QPainterPath>
+
 namespace Media::View {
 namespace {
 
@@ -47,6 +49,11 @@ namespace {
 OverlayWidget::RendererSW::RendererSW(not_null<OverlayWidget*> owner)
 : _owner(owner)
 , _transparentBrush(style::TransparentPlaceholder()) {
+	_owner->_releaseMediaRequests.events(
+	) | rpl::on_next([=] {
+		_staticContentScaled = QImage();
+		_staticContentScaledKey = 0;
+	}, _lifetime);
 }
 
 bool OverlayWidget::RendererSW::handleHideWorkaround() {
@@ -82,9 +89,9 @@ void OverlayWidget::RendererSW::paintBackground() {
 
 	const auto m = _p->compositionMode();
 	_p->setCompositionMode(QPainter::CompositionMode_Source);
-	const auto &bg = _owner->_fullScreenVideo
-		? st::mediaviewVideoBg
-		: st::mediaviewBg;
+	const auto bg = _owner->_fullScreenVideo
+		? st::mediaviewVideoBg->c
+		: _owner->backdropColor();
 	for (const auto &rect : region) {
 		_p->fillRect(rect, bg);
 	}
@@ -148,20 +155,31 @@ void OverlayWidget::RendererSW::paintTransformedStaticContent(
 		return;
 	}
 
+	const auto reveal = _owner->_photoAnimation.animating();
+	if (reveal) {
+		_p->save();
+		_p->setRenderHint(QPainter::Antialiasing);
+		auto clip = QPainterPath();
+		clip.addRoundedRect(rect, geometry.roundRadius, geometry.roundRadius);
+		_p->setClipPath(clip, Qt::IntersectClip);
+	}
 	if (fillTransparentBackground) {
 		_p->fillRect(rect, _transparentBrush);
 	}
 	if (!image.isNull()) {
-		const auto sourceRect = _owner->_stories
+		const auto sourceRect = (_owner->_stories || reveal)
 			? StoryCropRect(QSizeF(image.size()), geometry.rect.size())
 			: QRectF();
 		paintTransformedImage(
-			scaledStaticContent(image, geometry.rect.size()),
+			reveal ? image : scaledStaticContent(image, geometry.rect.size()),
 			rect,
 			rotation,
 			sourceRect);
 	}
 	paintControlsFade(rect, geometry);
+	if (reveal) {
+		_p->restore();
+	}
 }
 
 const QImage &OverlayWidget::RendererSW::scaledStaticContent(

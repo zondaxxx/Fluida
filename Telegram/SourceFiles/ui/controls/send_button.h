@@ -58,6 +58,10 @@ public:
 	}
 	void setState(State state);
 	void finishAnimating();
+	void setCircular(bool circular);
+	[[nodiscard]] bool circular() const {
+		return _circular;
+	}
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -78,6 +82,7 @@ private:
 		ScheduleEllipse,
 	};
 
+	void paintIcon(QPainter &p, bool over);
 	[[nodiscard]] QPixmap grabContent();
 	void updateSize();
 
@@ -115,6 +120,7 @@ private:
 
 	std::array<std::unique_ptr<Lottie::Icon>, 2> _voiceRoundIcons;
 	bool _voiceRoundAnimating = false;
+	bool _circular = false;
 	RippleShape _lastRippleShape = RippleShape::SendEllipse;
 
 };

@@ -25,6 +25,10 @@ namespace Settings {
 
 [[nodiscard]] Type ChatId();
 
+void ChooseChatBackgroundFromFile(
+	not_null<Window::SessionController*> controller,
+	not_null<QWidget*> parent);
+
 void SetupDefaultThemes(
 	not_null<Window::Controller*> window,
 	not_null<Ui::VerticalLayout*> container,

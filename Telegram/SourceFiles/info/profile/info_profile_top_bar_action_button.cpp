@@ -120,6 +120,7 @@ void TopBarActionButton::setLottieColor(const style::color *color) {
 
 void TopBarActionButton::setStyle(const TopBarActionButtonStyle &style) {
 	_bgColor = style.bgColor;
+	_radius = style.radius;
 	_fgColor = style.fgColor;
 	_rippleColor = _fgColor
 		? std::make_optional(
@@ -151,9 +152,24 @@ void TopBarActionButton::paintEvent(QPaintEvent *e) {
 
 	p.setPen(Qt::NoPen);
 	p.setBrush(_bgColor);
+	const auto radius = _radius ? _radius : st::boxRadius;
 	{
 		auto hq = PainterHighQualityEnabler(p);
-		p.drawRoundedRect(rect(), st::boxRadius, st::boxRadius);
+		p.drawRoundedRect(rect(), radius, radius);
+		if (_radius && _bgColor.alpha() < 255) {
+			const auto inset = st::lineWidth / 2.;
+			auto shine = QLinearGradient(rect().topLeft(), rect().bottomRight());
+			shine.setColorAt(0., QColor(255, 255, 255, 115));
+			shine.setColorAt(.5, QColor(255, 255, 255, 12));
+			shine.setColorAt(1., QColor(255, 255, 255, 70));
+			p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(QBrush(shine), st::lineWidth));
+			p.drawRoundedRect(
+				QRectF(rect()).adjusted(inset, inset, -inset, -inset),
+				radius,
+				radius);
+			p.setPen(Qt::NoPen);
+		}
 
 		const auto hovered = _rippleColor
 			? _overAnimation.value((isOver() || _dragHover) ? 1. : 0.)
@@ -161,7 +177,7 @@ void TopBarActionButton::paintEvent(QPaintEvent *e) {
 		if (hovered > 0.) {
 			p.setOpacity(progress * hovered);
 			p.setBrush(*_rippleColor);
-			p.drawRoundedRect(rect(), st::boxRadius, st::boxRadius);
+			p.drawRoundedRect(rect(), radius, radius);
 			p.setOpacity(progress);
 		}
 		if (_dragHover) {
@@ -174,8 +190,8 @@ void TopBarActionButton::paintEvent(QPaintEvent *e) {
 			p.drawRoundedRect(
 				QRectF(rect()).marginsRemoved(
 					{ half, half, half, half }),
-				st::boxRadius - half,
-				st::boxRadius - half);
+				radius - half,
+				radius - half);
 		}
 	}
 
@@ -255,7 +271,7 @@ void TopBarActionButton::onStateChanged(
 }
 
 QImage TopBarActionButton::prepareRippleMask() const {
-	return Ui::RippleAnimation::RoundRectMask(size(), st::boxRadius);
+	return Ui::RippleAnimation::RoundRectMask(size(), _radius ? _radius : st::boxRadius);
 }
 
 QPoint TopBarActionButton::prepareRippleStartPosition() const {

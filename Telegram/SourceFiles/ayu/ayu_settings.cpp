@@ -565,6 +565,11 @@ void AyuSettings::validate() {
 	validateRange(_messageBubbleRadius, 0, 16, defaults._messageBubbleRadius);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
 	validateRange(_avatarCorners, 0, AyuUiSettings::kMaxAvatarCorners, defaults._avatarCorners);
+	validateRange(_glassTransparency, 0, 100, defaults._glassTransparency);
+	validateRange(_glassBlur, 0, 100, defaults._glassBlur);
+	validateRange(_glassRoundness, 0, 100, defaults._glassRoundness);
+	validateRange(_glassSpacing, 0, 100, defaults._glassSpacing);
+	validateRange(_glassHighlights, 0, 100, defaults._glassHighlights);
 
 	const auto embeddedType = _messageShotSettings._embeddedThemeType.current();
 	const auto embeddedTypeValid = (embeddedType == -1) || (embeddedType >= 0 && embeddedType <= 3); // from Window::Theme::EmbeddedType::DayBlue to Window::Theme::EmbeddedType::NightGreen
@@ -1147,9 +1152,52 @@ void AyuSettings::setStreamerMode(bool val) {
 }
 
 void AyuSettings::setLiquidGlass(bool val) {
-	if (_liquidGlass.current() == val) return;
+	if (_liquidGlass.current() == val) {
+		return;
+	}
 	_liquidGlass = val;
+	RepaintApp();
 	save();
+}
+
+void AyuSettings::setGlassTransparency(int value) {
+	if (_glassTransparency.current() != value) {
+		_glassTransparency = value;
+		RepaintApp();
+		save();
+	}
+}
+
+void AyuSettings::setGlassBlur(int value) {
+	if (_glassBlur.current() != value) {
+		_glassBlur = value;
+		RepaintApp();
+		save();
+	}
+}
+
+void AyuSettings::setGlassRoundness(int value) {
+	if (_glassRoundness.current() != value) {
+		_glassRoundness = value;
+		RepaintApp();
+		save();
+	}
+}
+
+void AyuSettings::setGlassSpacing(int value) {
+	if (_glassSpacing.current() != value) {
+		_glassSpacing = value;
+		RepaintApp();
+		save();
+	}
+}
+
+void AyuSettings::setGlassHighlights(int value) {
+	if (_glassHighlights.current() != value) {
+		_glassHighlights = value;
+		RepaintApp();
+		save();
+	}
 }
 
 void to_json(nlohmann::json &j, const AyuSettings &s) {
@@ -1254,6 +1302,11 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
 		{"liquidGlass", s._liquidGlass.current()},
+		{"glassTransparency", s.glassTransparency()},
+		{"glassBlur", s.glassBlur()},
+		{"glassRoundness", s.glassRoundness()},
+		{"glassSpacing", s.glassSpacing()},
+		{"glassHighlights", s.glassHighlights()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1371,6 +1424,14 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._singleCornerRadius = ValueOr(j, "singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = ValueOr(j, "streamerMode", defaults._streamerMode.current());
 	s._liquidGlass = ValueOr(j, "liquidGlass", defaults._liquidGlass.current());
+	s._glassTransparency = ValueOr(
+		j,
+		"glassTransparency",
+		defaults.glassTransparency());
+	s._glassBlur = ValueOr(j, "glassBlur", defaults.glassBlur());
+	s._glassRoundness = ValueOr(j, "glassRoundness", defaults.glassRoundness());
+	s._glassSpacing = ValueOr(j, "glassSpacing", defaults.glassSpacing());
+	s._glassHighlights = ValueOr(j, "glassHighlights", defaults.glassHighlights());
 
 	const auto messageShotSettings = j.find("messageShotSettings");
 	if (messageShotSettings != j.end() && messageShotSettings->is_object()) {

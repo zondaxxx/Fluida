@@ -63,6 +63,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <ShellScalingApi.h>
 
+// AyuGram includes
+#include "ayu/ui/fluida_text.h"
+
+
 #ifndef DCX_USESTYLE
 #define DCX_USESTYLE 0x00010000
 #endif
@@ -243,7 +247,11 @@ QString psAppDataPath() {
 #ifdef OS_WIN_STORE
 		return appData.absolutePath() + u"/Telegram Desktop UWP/"_q;
 #else // OS_WIN_STORE
-		return appData.absolutePath() + '/' + AppName.utf16() + '/';
+		const auto current = appData.absolutePath() + '/' + AppName.utf16() + '/';
+		const auto legacy = appData.absoluteFilePath(u"AyuGram Desktop/"_q);
+		return !QDir(current + u"tdata"_q).exists() && QDir(legacy + u"tdata"_q).exists()
+			? legacy
+			: current;
 #endif // OS_WIN_STORE
 	}
 	return QString();
@@ -458,7 +466,8 @@ void AutostartToggle(bool enabled, Fn<void(bool)> done) {
 			return;
 		} else if (const auto window = Core::App().activeWindow()) {
 			window->show(Ui::MakeConfirmBox({
-				.text = tr::lng_settings_auto_start_disabled_uwp(),
+				.text = tr::lng_settings_auto_start_disabled_uwp(
+					Ayu::Fluida::WithAppName),
 				.confirmed = [](Fn<void()> close) {
 					AutostartTask::OpenSettings();
 					close();

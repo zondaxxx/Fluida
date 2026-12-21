@@ -50,8 +50,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_poll.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
+#include "history/history_inner_widget.h"
+#include "history/view/history_view_list_widget.h"
 #include "history/view/media/history_view_media.h"
 #include "history/view/media/history_view_media_common.h"
+#include "history/view/media/history_view_photo.h"
 #include "history/view/reactions/history_view_reactions_selector.h"
 #include "history/view/history_view_group_call_bar.h"
 #include "history/history.h"
@@ -145,11 +148,35 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
+#include "ayu/ui/fluida.h"
 
 
 namespace Media {
 namespace View {
 namespace {
+
+constexpr auto kPhotoOpenDuration = crl::time(360);
+constexpr auto kPhotoCloseDuration = crl::time(230);
+
+template <typename List>
+[[nodiscard]] Fn<QRect()> PhotoThumbnail(
+		List *list,
+		not_null<HistoryView::Photo*> image) {
+	return [list = QPointer<List>(list), weak = base::make_weak(image)] {
+		if (!list || !weak || list->isHidden() || list->window()->isMinimized()) {
+			return QRect();
+		}
+		const auto view = weak->parent();
+		const auto top = list->itemTop(view.get());
+		const auto bounds = QRect(
+			view->mediaTopLeft() + QPoint(0, top),
+			QSize(weak->width(), weak->height()));
+		if (top < 0 || !list->visibleRegion().contains(bounds.center())) {
+			return QRect();
+		}
+		return QRect(list->mapToGlobal(bounds.topLeft()), bounds.size());
+	};
+}
 
 [[nodiscard]] int LayoutIndependentKey(not_null<QKeyEvent*> e) {
 	if constexpr (Platform::IsWindows()) {
@@ -195,6 +222,7 @@ namespace {
 }
 
 constexpr auto kPreloadCount = 3;
+constexpr auto kReleaseMediaDelay = crl::time(2500);
 constexpr auto kMaxZoomLevel = 7; // x8
 constexpr auto kZoomToScreenLevel = 1024;
 constexpr auto kPinchZoomStep = 0.25;
@@ -682,6 +710,11 @@ OverlayWidget::OverlayWidget()
 , _titleBugWorkaround(std::make_unique<Ui::RpWidget>(_body))
 , _surface(
 	Ui::GL::CreateSurface(_body, chooseRenderer(_wrap->backend())))
+, _releaseMediaTimer([=] {
+	if (isHidden() && !_retireProtectedWindow) {
+		_releaseMediaRequests.fire({});
+	}
+})
 , _widget(_surface->rpWidget())
 , _storyAreaLayer(std::make_unique<Ui::RpWidget>(_body))
 , _storyCaptionLayer(std::make_unique<Ui::RpWidget>(_body))
@@ -800,7 +833,7 @@ OverlayWidget::OverlayWidget()
 			&& !Core::Sandbox::Instance().isSavingSession()
 			&& !Core::Quitting()) {
 			e->ignore();
-			close();
+			closeByUser();
 			return base::EventFilterResult::Cancel;
 		} else if (type == QEvent::ThemeChange && Platform::IsLinux()) {
 			_window->setWindowIcon(Window::CreateIcon(_session));
@@ -1621,6 +1654,7 @@ bool OverlayWidget::contentShown() const {
 
 bool OverlayWidget::opaqueContentShown() const {
 	return contentShown()
+		&& !_photoAnimation.animating()
 		&& (!_staticContentTransparent
 			|| !_document
 			|| (!_document->isVideoMessage()
@@ -2834,6 +2868,106 @@ QRect OverlayWidget::finalContentRect() const {
 	return { _x, _y, _w, _h };
 }
 
+bool OverlayWidget::canRevealPhoto() const {
+	return _photo
+		&& _message
+		&& !_stories
+		&& !_gallery
+		&& !_streamed
+		&& !_rotation
+		&& !_flip
+		&& !_screenshotProtected
+		&& !_retireProtectedWindow
+		&& !_message->isTtlCoveredMedia()
+		&& !_message->isMediaSensitive()
+		&& _message->media()
+		&& !_message->media()->ttlSeconds()
+		&& !_message->media()->hasSpoiler()
+		&& _message->media()->photo() == _photo
+		&& !finalContentRect().isEmpty()
+		&& Ayu::Fluida::Enabled()
+		&& !anim::Disabled()
+		&& !PowerSaving::On(PowerSaving::kAnimations)
+		&& !PowerSaving::On(PowerSaving::kChatEffects);
+}
+
+void OverlayWidget::revealPhoto() {
+	const auto image = HistoryView::Photo::Opening();
+	if (!image || image->getPhoto() != _photo || !canRevealPhoto()) {
+		return;
+	}
+	const auto view = image->parent();
+	if (view->data() != _message || view->media() != image) {
+		return;
+	}
+	const auto delegate = view->delegate().get();
+	if (const auto list = dynamic_cast<HistoryView::ListWidget*>(delegate)) {
+		_photoThumbnail = PhotoThumbnail(list, image);
+	} else if (const auto main = dynamic_cast<HistoryMainElementDelegateMixin*>(
+			delegate)) {
+		_photoThumbnail = PhotoThumbnail(main->current(), image);
+	} else {
+		return;
+	}
+	_photoFrom = _photoThumbnail();
+	if (_photoFrom.isEmpty()
+		|| !_widget->rect().contains(
+			_widget->mapFromGlobal(_photoFrom.center()))) {
+		resetPhotoReveal();
+		return;
+	}
+	_photoAnimation.start(
+		[=] { update(); },
+		0.,
+		1.,
+		kPhotoOpenDuration,
+		anim::easeOutCubic);
+}
+
+void OverlayWidget::closeByUser() {
+	if (_photoClosing || !_photoThumbnail || !canRevealPhoto()) {
+		return close();
+	}
+	const auto origin = _photoThumbnail();
+	if (origin.isEmpty()
+		|| !_widget->rect().contains(_widget->mapFromGlobal(origin.center()))) {
+		return close();
+	}
+	const auto progress = _photoAnimation.value(1.);
+	if (progress <= 0.) {
+		return close();
+	}
+	_photoFrom = origin;
+	_photoClosing = true;
+	_photoAnimation.stop();
+	_photoAnimation.start(
+		[=] { update(); },
+		progress,
+		0.,
+		kPhotoCloseDuration,
+		anim::sineInOut);
+	_photoAnimation.setFinishedCallback([=] { close(); });
+}
+
+void OverlayWidget::resetPhotoReveal() {
+	_photoAnimation.stop();
+	_photoThumbnail = nullptr;
+	_photoClosing = false;
+}
+
+QColor OverlayWidget::backdropColor() const {
+	auto color = st::mediaviewBg->c;
+	if (_photoAnimation.animating()) {
+		color.setAlphaF(color.alphaF() * _photoAnimation.value(1.));
+	}
+	return color;
+}
+
+float64 OverlayWidget::photoControlsOpacity() const {
+	const auto progress = _photoAnimation.value(1.);
+	return _controlsOpacity.current() * std::max(0., 1. - (1. - progress) / .45);
+}
+
 OverlayWidget::ContentGeometry OverlayWidget::contentGeometry() const {
 	if (_stories) {
 		auto result = storiesContentGeometry(_stories->contentLayout());
@@ -2846,7 +2980,7 @@ OverlayWidget::ContentGeometry OverlayWidget::contentGeometry() const {
 		}
 		return result;
 	}
-	const auto controlsOpacity = _controlsOpacity.current();
+	const auto controlsOpacity = photoControlsOpacity();
 	const auto toRotation = qreal(finalContentRotation());
 	const auto toRectRotated = QRectF(finalContentRect());
 	const auto toRectCenter = rect::center(toRectRotated);
@@ -2857,7 +2991,21 @@ OverlayWidget::ContentGeometry OverlayWidget::contentGeometry() const {
 			toRectRotated.height(),
 			toRectRotated.width())
 		: toRectRotated;
-	if (!_geometryAnimation.animating()) {
+	if (_photoAnimation.animating()) {
+		const auto t = _photoAnimation.value(1.);
+		const auto from = QRectF(
+			_widget->mapFromGlobal(_photoFrom.topLeft()),
+			_photoFrom.size());
+		const auto size = from.size() * (1. - t) + toRect.size() * t;
+		const auto center = from.center() * (1. - t) + toRect.center() * t;
+		auto rect = QRectF(QPointF(), size);
+		rect.moveCenter(center);
+		return {
+			.rect = rect,
+			.controlsOpacity = controlsOpacity,
+			.roundRadius = qRound(st::msgFileThumbRadiusLarge * (1. - t)),
+		};
+	} else if (!_geometryAnimation.animating()) {
 		return { toRect, toRotation, controlsOpacity };
 	}
 	const auto fromRect = _oldGeometry.rect;
@@ -3334,6 +3482,7 @@ void OverlayWidget::minimize() {
 	if (isHidden()) {
 		return;
 	}
+	resetPhotoReveal();
 	_helper->minimize(_window);
 }
 
@@ -4750,6 +4899,7 @@ void OverlayWidget::hide() {
 	clearBeforeHide();
 	applyHideWindowWorkaround();
 	_window->hide();
+	_releaseMediaTimer.callOnce(kReleaseMediaDelay);
 	if (Platform::IsWayland()) {
 		if (const auto handle = _window->windowHandle()) {
 			handle->destroy();
@@ -5278,12 +5428,14 @@ void OverlayWidget::displayFinished(anim::activation activation) {
 }
 
 void OverlayWidget::showAndActivate() {
+	_releaseMediaTimer.cancel();
 	_body->show();
 	initNormalGeometry();
 	if (_windowed || Platform::IsMac()) {
 		_wasWindowedMode = false;
 	}
 	updateGeometry();
+	const auto opening = isHidden() && !_reShow;
 	if (_windowed || Platform::IsMac()) {
 		_window->showNormal();
 		_wasWindowedMode = true;
@@ -5293,6 +5445,9 @@ void OverlayWidget::showAndActivate() {
 		_window->showMaximized();
 	}
 	_helper->afterShow(_fullscreen);
+	if (opening) {
+		revealPhoto();
+	}
 	_widget->update();
 	activate();
 }
@@ -5822,6 +5977,7 @@ void OverlayWidget::playbackControlsToPictureInPicture() {
 }
 
 void OverlayWidget::playbackControlsRotate() {
+	resetPhotoReveal();
 	_oldGeometry = contentGeometry();
 	_geometryAnimation.stop();
 	if (_photo) {
@@ -6643,9 +6799,12 @@ void OverlayWidget::validatePhotoImage(Image *image, bool blurred) {
 		return;
 	}
 	const auto ratio = style::DevicePixelRatio();
-	const auto use = BoundDisplaySize(
+	const auto target = BoundDisplaySize(
 		flipSizeByRotation({ _width, _height }),
 		kMaxDisplayImageSize / ratio) * ratio;
+	const auto use = (!blurred && !_stories && target.width() > image->width())
+		? image->size()
+		: target;
 	setStaticContent(image->pixNoCache(
 		use,
 		{ .options = (blurred ? Images::Option::Blur : Images::Option()) }
@@ -6917,7 +7076,7 @@ void OverlayWidget::paint(not_null<Renderer*> renderer) {
 		renderer->paintSpeedBoost(_speedBoostRect);
 	}
 
-	const auto opacity = _fullScreenVideo ? 0. : _controlsOpacity.current();
+	const auto opacity = _fullScreenVideo ? 0. : photoControlsOpacity();
 	if (opacity > 0) {
 		paintControls(renderer, opacity);
 		if (!_stories) {
@@ -7855,7 +8014,7 @@ void OverlayWidget::handleKeyPress(not_null<QKeyEvent*> e) {
 		if (_document && _document->loading() && !_streamed) {
 			handleDocumentClick();
 		} else {
-			close();
+			closeByUser();
 		}
 	} else if (key == Qt::Key_Copy || (key == Qt::Key_C && ctrl)) {
 		if (!copyRecognitionSelection()) {
@@ -8068,6 +8227,7 @@ void OverlayWidget::setZoomLevel(
 	const auto anchorY = anchor
 		? float64(anchor->y())
 		: (_availableHeight / 2.);
+	resetPhotoReveal();
 	_oldGeometry = contentGeometry();
 	_geometryAnimation.stop();
 
@@ -8209,6 +8369,7 @@ void OverlayWidget::setContext(
 		ItemContext,
 		not_null<PeerData*>,
 		StoriesContext> context) {
+	resetPhotoReveal();
 	_screenshotProtectionLifetime.destroy();
 	if (const auto item = std::get_if<ItemContext>(&context)) {
 		if (_message != item->item) {
@@ -9082,7 +9243,7 @@ void OverlayWidget::handleMouseRelease(
 				|| !documentBubbleShown()
 				|| !_docRect.contains(position)) {
 				if (!_stories || _stories->closeByClickAt(position)) {
-					close();
+					closeByUser();
 				}
 			}
 		}
@@ -9357,6 +9518,7 @@ Window::SessionController *OverlayWidget::findWindow(bool switchTo) const {
 
 // #TODO unite and check
 void OverlayWidget::clearBeforeHide() {
+	resetPhotoReveal();
 	AyuState::disableGhostModeOnStoryClose(_storiesSession);
 	_retireProtectedWindow = false;
 	_screenshotProtectionLifetime.destroy();

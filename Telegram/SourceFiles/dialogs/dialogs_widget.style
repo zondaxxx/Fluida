@@ -7,6 +7,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 using "dialogs/dialogs.style";
 
+fluidaTabsHeight: 44px;
+fluidaTabHeight: 28px;
+fluidaTabFont: font(12px semibold);
+fluidaTabPadding: 10px;
+fluidaHeaderFont: font(22px bold);
+fluidaHeaderSkip: 18px;
+fluidaHeaderButton: 40px;
+fluidaSearchInset: 14px;
+fluidaSearchIconSize: 18px;
+
 dialogsMenuToggleUnread: icon {
 	{ "dialogs/dialogs_menu_unread", dialogsMenuIconFg },
 	{ "dialogs/dialogs_menu_unread_dot", dialogsUnreadBg },

@@ -47,6 +47,7 @@ void SaveThemeBox(
 	const QByteArray &editorPalette,
 	const Data::CloudTheme &cloud);
 
+[[nodiscard]] QByteArray CollectForExport(const ParsedTheme &theme);
 [[nodiscard]] QByteArray CollectForExport(const QByteArray &palette);
 
 [[nodiscard]] ParsedTheme ParseTheme(

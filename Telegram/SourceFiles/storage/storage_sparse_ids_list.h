@@ -62,6 +62,18 @@ public:
 	bool empty() const;
 
 private:
+	friend class SharedMedia;
+
+	[[nodiscard]] SparseIdsSliceUpdate applyNew(MsgId messageId);
+	[[nodiscard]] SparseIdsSliceUpdate applyExisting(
+		MsgId messageId,
+		MsgRange noSkipRange,
+		bool incrementCount);
+	[[nodiscard]] SparseIdsSliceUpdate applySlice(
+		const std::vector<MsgId> &messageIds,
+		MsgRange noSkipRange,
+		std::optional<int> count);
+
 	struct Slice {
 		Slice(base::flat_set<MsgId> &&messages, MsgRange range);
 
@@ -93,7 +105,7 @@ private:
 		const Range &messages,
 		MsgRange noSkipRange);
 	template <typename Range>
-	void addRange(
+	SparseIdsSliceUpdate addRange(
 		const Range &messages,
 		MsgRange noSkipRange,
 		std::optional<int> count,

@@ -10,8 +10,48 @@
 using "ui/basic.style";
 using "ui/colors.palette";
 using "ui/widgets/widgets.style";
+using "chat_helpers/chat_helpers.style";
 using "info/info.style";
 using "settings/settings.style";
+
+fluidaGap: 8px;
+fluidaRow: 36px;
+fluidaBubble: 30px;
+fluidaPreviewHeight: 202px;
+fluidaPreviewBar: 34px;
+fluidaPreviewAvatar: 24px;
+fluidaPreviewDot: 4px;
+fluidaPreviewIcon: 16px;
+fluidaPreviewText: font(13px);
+fluidaPreviewName: font(13px semibold);
+fluidaSetupWidth: 414px;
+fluidaSetupBox: Box(defaultBox) {
+	buttonPadding: margins(0px, 0px, 0px, 14px);
+	buttonHeight: 0px;
+}
+fluidaSetupTitle: font(23px bold);
+fluidaThumbnail: 52px;
+fluidaThumbnailRadius: 9px;
+fluidaCardRadius: 16px;
+fluidaImageSize: size(640px, 960px);
+
+glassSelectionInset: margins(4px, 2px, 4px, 2px);
+glassSelectionRadius: 14px;
+glassComposeInset: margins(4px, 3px, 4px, 3px);
+glassComposeRadius: 24px;
+glassEdgeWidth: 10px;
+glassBlurMax: 24px;
+glassPreviewIcon: 32px;
+glassPreviewGap: 8px;
+glassComposeControls: ComposeControls(defaultComposeControls) {
+	field: InputField(historyComposeField) {
+		textBg: transparent;
+		textBgActive: transparent;
+	}
+	emoji: EmojiButton(historyAttachEmoji) {
+		bg: transparent;
+	}
+}
 
 iconPickerSelectedPadding: 2px;
 iconPickerSelectedRounding: 12px;

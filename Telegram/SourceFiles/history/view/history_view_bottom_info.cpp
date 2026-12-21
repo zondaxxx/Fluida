@@ -93,6 +93,12 @@ namespace {
 
 } // namespace
 
+struct BottomInfo::Counters {
+	Ui::Text::String views;
+	Ui::Text::String replies;
+	Ui::Text::String forwards;
+};
+
 struct BottomInfo::Effect {
 	mutable std::unique_ptr<Ui::ReactionFlyAnimation> animation;
 	mutable QImage image;
@@ -162,9 +168,7 @@ bool BottomInfo::isWide() const {
 	return (_data.flags & Data::Flag::Edited)
 		|| _data.scheduleRepeatPeriod
 		|| !_data.author.isEmpty()
-		|| !_views.isEmpty()
-		|| !_replies.isEmpty()
-		|| !_forwards.isEmpty()
+		|| _counters
 		|| _effect
 		|| _data.tonStake;
 }
@@ -184,8 +188,8 @@ TextState BottomInfo::textState(
 		&& (_data.flags & (Data::Flag::OutLayout | Data::Flag::Sending))) {
 		withTicksWidth += st::historySendStateSpace;
 	}
-	if (!_views.isEmpty()) {
-		const auto viewsWidth = _views.maxWidth();
+	if (_counters && !_counters->views.isEmpty()) {
+		const auto viewsWidth = _counters->views.maxWidth();
 		const auto right = width()
 			- withTicksWidth
 			- ((_data.flags & Data::Flag::Pinned) ? st::historyPinWidth : 0)
@@ -213,16 +217,16 @@ TextState BottomInfo::textState(
 			result.customTooltipText = fullViews + fullForwards;
 		}
 	}
-	if (!_forwards.isEmpty()) {
-		const auto forwardsWidth = _forwards.maxWidth();
+	if (_counters && !_counters->forwards.isEmpty()) {
+		const auto forwardsWidth = _counters->forwards.maxWidth();
 		const auto right = width()
 			- withTicksWidth
 			- ((_data.flags & Data::Flag::Pinned) ? st::historyPinWidth : 0)
-			- (_views.isEmpty()
+			- (_counters->views.isEmpty()
 				? 0
 				: (st::historyViewsSpace
 					+ st::historyViewsWidth
-					+ _views.maxWidth()))
+					+ _counters->views.maxWidth()))
 			- st::historyViewsSpace
 			- st::historyViewsWidth
 			- forwardsWidth;
@@ -379,10 +383,15 @@ void BottomInfo::paint(
 			firstLineBottom + st::historyPinTop,
 			outer(right, icon));
 	}
-	if (!_views.isEmpty()) {
-		const auto viewsWidth = _views.maxWidth();
+	if (_counters && !_counters->views.isEmpty()) {
+		const auto viewsWidth = _counters->views.maxWidth();
 		right -= st::historyViewsSpace + viewsWidth;
-		_views.drawLeft(p, right, position.y(), viewsWidth, outerWidth);
+		_counters->views.drawLeft(
+			p,
+			right,
+			position.y(),
+			viewsWidth,
+			outerWidth);
 
 		const auto &icon = inverted
 			? st->historyViewsInvertedIcon()
@@ -394,10 +403,15 @@ void BottomInfo::paint(
 			firstLineBottom + st::historyViewsTop,
 			outer(right, icon));
 	}
-	if (!_forwards.isEmpty()) {
-		const auto forwardsWidth = _forwards.maxWidth();
+	if (_counters && !_counters->forwards.isEmpty()) {
+		const auto forwardsWidth = _counters->forwards.maxWidth();
 		right -= st::historyViewsSpace + forwardsWidth;
-		_forwards.drawLeft(p, right, position.y(), forwardsWidth, outerWidth);
+		_counters->forwards.drawLeft(
+			p,
+			right,
+			position.y(),
+			forwardsWidth,
+			outerWidth);
 
 		const auto &icon = inverted
 			? st->historyForwardsInvertedIcon()
@@ -409,10 +423,15 @@ void BottomInfo::paint(
 			firstLineBottom + st::ayuHistoryForwardsTop,
 			outer(right, icon));
 	}
-	if (!_replies.isEmpty()) {
-		const auto repliesWidth = _replies.maxWidth();
+	if (_counters && !_counters->replies.isEmpty()) {
+		const auto repliesWidth = _counters->replies.maxWidth();
 		right -= st::historyViewsSpace + repliesWidth;
-		_replies.drawLeft(p, right, position.y(), repliesWidth, outerWidth);
+		_counters->replies.drawLeft(
+			p,
+			right,
+			position.y(),
+			repliesWidth,
+			outerWidth);
 
 		const auto &icon = inverted
 			? st->historyRepliesInvertedIcon()
@@ -535,9 +554,7 @@ QSize BottomInfo::countCurrentSize(int newWidth) {
 
 void BottomInfo::layout() {
 	layoutDateText();
-	layoutViewsText();
-	layoutRepliesText();
-	layoutForwardsText();
+	layoutCounters();
 	layoutEffectText();
 	initDimensions();
 }
@@ -720,43 +737,37 @@ void BottomInfo::layoutDateText() {
 	}
 }
 
-void BottomInfo::layoutViewsText() {
-	if (!_data.views || (_data.flags & Data::Flag::Sending)) {
-		_views.clear();
+void BottomInfo::layoutCounters() {
+	const auto replies = _data.replies
+		&& *_data.replies
+		&& !(_data.flags & Data::Flag::RepliesContext)
+		&& !(_data.flags & Data::Flag::Shortcut);
+	const auto forwards = _data.forwardsCount
+		&& AyuSettings::getInstance().showForwardsCount();
+	if ((_data.flags & Data::Flag::Sending)
+		|| (!_data.views && !replies && !forwards)) {
+		_counters = nullptr;
 		return;
 	}
-	_views.setText(
-		st::msgDateTextStyle,
-		Lang::FormatCountToShort(std::max(*_data.views, 1)).string,
-		Ui::NameTextOptions());
-}
-
-void BottomInfo::layoutRepliesText() {
-	if (!_data.replies
-		|| !*_data.replies
-		|| (_data.flags & Data::Flag::RepliesContext)
-		|| (_data.flags & Data::Flag::Sending)
-		|| (_data.flags & Data::Flag::Shortcut)) {
-		_replies.clear();
-		return;
+	if (!_counters) {
+		_counters = std::make_unique<Counters>();
 	}
-	_replies.setText(
-		st::msgDateTextStyle,
-		Lang::FormatCountToShort(*_data.replies).string,
-		Ui::NameTextOptions());
-}
-
-void BottomInfo::layoutForwardsText() {
-	if (!AyuSettings::getInstance().showForwardsCount()
-		|| !_data.forwardsCount
-		|| (_data.flags & Data::Flag::Sending)) {
-		_forwards.clear();
-		return;
-	}
-	_forwards.setText(
-		st::msgDateTextStyle,
-		Lang::FormatCountToShort(*_data.forwardsCount).string,
-		Ui::NameTextOptions());
+	const auto set = [](Ui::Text::String &text, std::optional<int> count) {
+		if (count) {
+			text.setText(
+				st::msgDateTextStyle,
+				Lang::FormatCountToShort(*count).string,
+				Ui::NameTextOptions());
+		} else {
+			text.clear();
+		}
+	};
+	const auto views = _data.views
+		? std::make_optional(std::max(*_data.views, 1))
+		: std::nullopt;
+	set(_counters->views, views);
+	set(_counters->replies, replies ? _data.replies : std::nullopt);
+	set(_counters->forwards, forwards ? _data.forwardsCount : std::nullopt);
 }
 
 void BottomInfo::layoutEffectText() {
@@ -777,19 +788,19 @@ QSize BottomInfo::countOptimalSize() {
 		width += st::historySendStateSpace;
 	}
 	width += _authorEditedDate.maxWidth();
-	if (!_views.isEmpty()) {
+	if (_counters && !_counters->views.isEmpty()) {
 		width += st::historyViewsSpace
-			+ _views.maxWidth()
+			+ _counters->views.maxWidth()
 			+ st::historyViewsWidth;
 	}
-	if (!_replies.isEmpty()) {
+	if (_counters && !_counters->replies.isEmpty()) {
 		width += st::historyViewsSpace
-			+ _replies.maxWidth()
+			+ _counters->replies.maxWidth()
 			+ st::historyViewsWidth;
 	}
-	if (!_forwards.isEmpty()) {
+	if (_counters && !_counters->forwards.isEmpty()) {
 		width += st::historyViewsSpace
-			+ _forwards.maxWidth()
+			+ _counters->forwards.maxWidth()
 			+ st::historyViewsWidth;
 	}
 	if (_data.flags & Data::Flag::Pinned) {

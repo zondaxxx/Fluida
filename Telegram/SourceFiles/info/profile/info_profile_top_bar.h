@@ -171,6 +171,8 @@ private:
 		const QRect &clip,
 		const QBrush &brush) const;
 	void paintEdges(QPainter &p, const QRect &clip) const;
+	void setupFluidaCard(not_null<Window::SessionController*> controller);
+	void paintFluidaCard(QPainter &p, const QRect &photo);
 	void updateLabelsPosition();
 	[[nodiscard]] float64 progressForHeight(int height) const;
 	[[nodiscard]] int titleMostLeft() const;
@@ -300,6 +302,7 @@ private:
 	uint64 _badgeCollectibleId = 0;
 
 	object_ptr<Ui::MarqueeLabel> _title;
+	base::unique_qptr<Ui::MarqueeLabel> _fluidaTitle;
 	std::unique_ptr<Ui::StarsRating> _starsRating;
 	std::unique_ptr<Ui::AnimatedString> _tabSubtitle;
 	QString _tabSubtitleText;
@@ -350,6 +353,10 @@ private:
 	bool _hasGradientBg = false;
 	std::optional<QColor> _solidBg;
 	QImage _cachedGradient;
+	QImage _fluidaCover;
+	bool _fluidaCard = false;
+	base::unique_qptr<Ui::IconButton> _fluidaQr;
+	Ui::Animations::Simple _coverDrift;
 	QPainterPath _cachedClipPath;
 	std::unique_ptr<Ui::Text::CustomEmoji> _patternEmoji;
 	QImage _basePatternImage;

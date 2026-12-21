@@ -124,6 +124,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
 #include "ayu/ui/utils/ayu_profile_values.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ui/text/text_entity.h"
@@ -1838,6 +1839,15 @@ BlockPart DetailsFiller::makeInfo() {
 			Ui::DefaultShowFillPeerQrBoxCallback(show, user);
 			return false;
 		};
+		auto inCard = rpl::merge(
+			Ayu::Fluida::ProfileChanges(),
+			AyuSettings::getInstance().streamerModeValue() | rpl::to_empty
+		) | rpl::map([=] {
+			return Ayu::Fluida::ProfileCardEnabled()
+				&& !AyuSettings::getInstance().streamerMode()
+				&& !user->isBot()
+				&& !user->isServiceUser();
+		});
 		if (user->isSelf()) {
 			const auto phoneQr = Ui::CreateChild<Ui::IconButton>(
 				phoneLine.text->parentWidget(),
@@ -1846,15 +1856,20 @@ BlockPart DetailsFiller::makeInfo() {
 			fitLabelToButton(phoneQr, phoneLine.text, rightSkip);
 			fitLabelToButton(phoneQr, phoneLine.subtext, rightSkip);
 			phoneQr->setClickedCallback(showQr);
-			UsernameValue(user, true) | rpl::on_next([=](
-					const TextWithEntities &username) {
+			rpl::combine(
+				UsernameValue(user, true),
+				std::move(inCard)
+			) | rpl::on_next([=](const TextWithEntities &username, bool covered) {
 				const auto hasUsername = !username.text.isEmpty();
-				phoneQr->setVisible(!hasUsername);
-				qrButton->setVisible(hasUsername);
+				phoneQr->setVisible(!covered && !hasUsername);
+				qrButton->setVisible(!covered && hasUsername);
 			}, qrButton->lifetime());
 		} else {
-			UsernamesValue(_peer) | rpl::on_next([=](const auto &u) {
-				qrButton->setVisible(!u.empty());
+			rpl::combine(
+				UsernamesValue(_peer),
+				std::move(inCard)
+			) | rpl::on_next([=](const auto &u, bool covered) {
+				qrButton->setVisible(!u.empty() && (!covered || user->username().isEmpty()));
 			}, qrButton->lifetime());
 		}
 		fitLabelToButton(qrButton, usernameLine.text, rightSkip);

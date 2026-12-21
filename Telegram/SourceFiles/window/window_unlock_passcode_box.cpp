@@ -24,6 +24,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_window_lock_widgets.h"
 
+// AyuGram includes
+#include "ayu/ui/fluida_text.h"
+
+
 namespace Window {
 namespace {
 
@@ -122,7 +126,7 @@ void UnlockPasscodeBox(
 	box->addRow(
 		object_ptr<Ui::FlatLabel>(
 			box,
-			tr::lng_passcode_unlock_about(),
+			tr::lng_passcode_unlock_about(Ayu::Fluida::WithAppName),
 			*st.description),
 		st::boxRowPadding,
 		style::al_top

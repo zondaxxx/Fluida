@@ -125,6 +125,20 @@ private:
 	};
 
 	void paint(QRect clip);
+	[[nodiscard]] bool monoAudio() const;
+	void refreshAudioLayout(anim::type animated = anim::type::instant);
+	void showAudioMenu();
+	void showCameraMenu();
+	void toggleScreencast();
+	void showMoreMenu();
+	void expandCard();
+	void updateCardGeometry();
+	void paintCard(QPainter &p);
+	void updateDimmer();
+	void animateClose();
+	void animateVoice(float64 level);
+	void updateVoiceArea();
+	void paintVoice(QPainter &p);
 
 	void initWindow();
 	void initWidget();
@@ -206,6 +220,8 @@ private:
 	base::unique_qptr<Ui::CallButton> _startVideo;
 	base::unique_qptr<Ui::FadeWrap<Ui::CallButton>> _mute;
 	Ui::CallButton *_audioDeviceToggle = nullptr;
+	base::unique_qptr<Ui::CallButton> _speaker;
+	base::unique_qptr<Ui::IconButton> _more;
 	base::unique_qptr<Ui::FadeWrap<Ui::CallButton>> _addPeople;
 	base::unique_qptr<Ui::IconButton> _pinOnTop;
 	object_ptr<Ui::ImportantTooltip> _buttonTooltip = { nullptr };
@@ -242,6 +258,7 @@ private:
 	bool _mouseInside = false;
 
 	base::unique_qptr<Ui::PopupMenu> _devicesMenu;
+	base::unique_qptr<Ui::PopupMenu> _moreMenu;
 
 	base::Timer _updateDurationTimer;
 	base::Timer _updateOuterRippleTimer;
@@ -249,6 +266,15 @@ private:
 	rpl::event_stream<bool> _startOutgoingRequests;
 
 	std::unique_ptr<PanelBackground> _background;
+	base::unique_qptr<Ui::RpWidget> _dimmer;
+	bool _compact = false;
+	QRect _voicePhoto;
+	Ui::Animations::Simple _arrival;
+	Ui::Animations::Simple _expand;
+	QBrush _voiceDots;
+	Ui::Animations::Simple _muteChange;
+	Ui::Animations::Simple _voicePulse;
+	float64 _voiceLevel = 0.;
 
 	rpl::lifetime _geometryLifetime;
 	rpl::lifetime _lifetime;

@@ -17,6 +17,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtMath>
 
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+
+
 namespace HistoryView::Controls {
 
 namespace {
@@ -182,6 +186,9 @@ void VoiceRecordButton::init() {
 				p.scale(scale, scale);
 			}
 			const auto state = *currentState;
+			const auto &ink = Ayu::Fluida::Enabled()
+				? st::activeButtonFg->c
+				: st::historyRecordVoiceFgActiveIcon->c;
 			if (state == Type::Send) {
 				const auto icon = st::historySendIcon;
 				const auto position = st::historyRecordSendIconPosition;
@@ -190,7 +197,7 @@ void VoiceRecordButton::init() {
 					-icon.width() / 2 + position.x(),
 					-icon.height() / 2 + position.y(),
 					0,
-					st::historyRecordVoiceFgActiveIcon->c);
+					ink);
 			} else {
 				const auto index = (state == Type::Record)
 					? kVoiceIconIndex
@@ -202,7 +209,7 @@ void VoiceRecordButton::init() {
 				icon->paintInCenter(
 					p,
 					rect().translated(-_center, -_center),
-					st::historyRecordVoiceFgActiveIcon->c);
+					ink);
 			}
 		}
 	}, lifetime());

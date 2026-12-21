@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/launcher.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/version.h"
 #include "storage/localstorage.h"
 #include "window/window_controller.h"
 #include "mainwindow.h"
@@ -249,11 +250,11 @@ void ShowTranslocationError() {
 
 	NSAlert *alert = [[NSAlert alloc] init];
 	alert.alertStyle = NSAlertStyleCritical;
-	alert.messageText = @"Telegram Desktop can't start from here";
-	alert.informativeText = @"macOS started this copy of Telegram Desktop "
-		@"from a read-only temporary location (App Translocation), so it "
-		@"can't use its own folder. Please reinstall the app and launch it "
-		@"again.";
+	alert.messageText = [NSString stringWithFormat:
+		@"%@ can't start from here", Platform::Q2NSString(AppDisplayName.utf16())];
+	alert.informativeText = @"macOS started this app from a read-only "
+		@"temporary location (App Translocation), so it can't use its own "
+		@"folder. Please reinstall the app and launch it again.";
 	[alert addButtonWithTitle:@"Quit"];
 	[alert runModal];
 	[alert release];

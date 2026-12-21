@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/liquid_glass.h"
 
 
 namespace Dialogs {
@@ -147,7 +148,9 @@ void TopPeersStrip::setupHeader() {
 	}, _header.lifetime());
 
 	_header.paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(&_header).fillRect(clip, st::searchedBarBg);
+		QPainter(&_header).fillRect(clip, Ayu::LiquidGlassActive(this)
+			? Ayu::GlassTint(st::searchedBarBg->c, 130)
+			: st::searchedBarBg->c);
 	}, _header.lifetime());
 }
 

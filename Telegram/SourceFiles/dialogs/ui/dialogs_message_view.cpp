@@ -137,6 +137,24 @@ void MessageView::itemInvalidated(not_null<const HistoryItem*> item) {
 	}
 }
 
+void MessageView::unload() {
+	if (_textCache.isNull() && !_topics && !_loadingContext) {
+		return;
+	}
+	_textCachedFor = nullptr;
+	_loadingContext = nullptr;
+	_topics = nullptr;
+	_spoiler = nullptr;
+	_senderCache = { st::dialogsTextWidthMin };
+	_textCache = { st::dialogsTextWidthMin };
+	_imagesCache.clear();
+	_cornersCache = QImage();
+	_leftIcon = nullptr;
+	_lastPaintGeometry = QRect();
+	_hasPlainLinkAtBegin = false;
+	_unreadMedia = false;
+}
+
 bool MessageView::dependsOn(not_null<const HistoryItem*> item) const {
 	return (_textCachedFor == item.get());
 }

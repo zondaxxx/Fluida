@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/field_characters_count_manager.h"
 #include "chat_helpers/rich_paste_toast.h"
 #include "data/data_report.h"
+#include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 #include "history/view/history_view_corner_buttons.h"
@@ -232,6 +233,8 @@ public:
 	bool touchScroll(const QPoint &delta);
 
 	void enqueueMessageHighlight(const HistoryView::SelectedQuote &quote);
+	[[nodiscard]] const Ui::ItemRevealAnimation *itemReveal(
+		not_null<HistoryItem*> item) const;
 	[[nodiscard]] Ui::ChatPaintHighlight itemHighlight(
 		not_null<const HistoryItem*> item) const;
 
@@ -302,6 +305,7 @@ public:
 	void applyCloudDraft(History *history);
 
 	void activate();
+	void setChannelWelcome(bool channels);
 	void setInnerFocus();
 	[[nodiscard]] rpl::producer<> cancelRequests() const {
 		return _cancelRequests.events();
@@ -670,6 +674,7 @@ private:
 	void sendInlineResult(InlineBots::ResultSelected result);
 
 	void drawField(Painter &p, const QRect &rect);
+	void animateWelcome();
 	void paintEditHeader(
 		Painter &p,
 		const QRect &rect,
@@ -828,6 +833,7 @@ private:
 	void checkCharsLimitation();
 
 	MTP::Sender _api;
+	HistoryView::Controls::ReplyAnimation _replyAnimation;
 	FullReplyTo _replyTo;
 	Ui::Text::String _replyToName;
 
@@ -1029,6 +1035,8 @@ private:
 	QString _confirmSource;
 
 	std::unique_ptr<Window::SlideAnimation> _showAnimation;
+	Ui::Animations::Simple _welcomeAnimation;
+	bool _channelWelcome = false;
 
 	HistoryView::ElementHighlighter _highlighter;
 

@@ -43,9 +43,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+#include "history/history_item.h"
+#include "history/view/history_view_element.h"
+#include "ui/power_saving.h"
+
+
 namespace HistoryView {
 namespace {
 
+constexpr auto kPostWheelIdle = crl::time(125);
+constexpr auto kPostSnapDuration = crl::time(190);
 constexpr auto kResetReachedOn = 0.95;
 constexpr auto kReverseEase = 1.5;
 constexpr auto kReadyDwell = crl::time(120);
@@ -763,10 +772,12 @@ PullToNextChannel::PullToNextChannel(
 	not_null<Ui::RpWidget*> parent,
 	not_null<Ui::ElasticScroll*> scroll,
 	not_null<Window::SessionController*> controller,
+	Fn<std::pair<Element*, int>(int)> viewAt,
 	Fn<bool()> loadedAtBottom)
 : _parent(parent)
 , _scroll(scroll)
 , _controller(controller)
+, _viewAt(std::move(viewAt))
 , _loadedAtBottom(std::move(loadedAtBottom))
 , _indicator(base::make_unique_q<Indicator>(
 	scroll,
@@ -785,6 +796,7 @@ PullToNextChannel::PullToNextChannel(
 		handleOverscroll(position, movement);
 	}, _lifetime);
 
+	_postIdle.setCallback([=] { snapToPost(); });
 	_dwellTimer.setCallback([=] {
 		if (_pulling && _pull >= float64(PullThreshold())) {
 			_reached = true;
@@ -808,6 +820,10 @@ void PullToNextChannel::setHistory(History *history) {
 	_nextTopic = nullptr;
 	_history = history;
 	_mode = mode;
+	_postLifetime.destroy();
+	if (history && history->peer->isBroadcast()) {
+		watchPostScrolling();
+	}
 	updatePullCurve();
 }
 
@@ -821,7 +837,119 @@ void PullToNextChannel::setTopic(Data::ForumTopic *topic) {
 	_next = nullptr;
 	_topic = topic;
 	_mode = mode;
+	_postLifetime.destroy();
 	updatePullCurve();
+}
+
+void PullToNextChannel::watchPostScrolling() {
+	using Phase = Ui::ElasticScrollMovement;
+	const auto begin = [=] {
+		_postSnap.stop();
+		if (_postStart < 0 && Ayu::Fluida::PostPagingEnabled()) {
+			_postStart = _scroll->scrollTop();
+		}
+	};
+	_scroll->movementValue() | rpl::on_next([=](Phase phase) {
+		if (phase == Phase::Progress) {
+			_postIdle.cancel();
+			begin();
+		} else if (phase == Phase::Returning) {
+			stopPostScrolling();
+		} else if (phase == Phase::None && _postStart >= 0) {
+			_postIdle.callOnce(0);
+		}
+	}, _postLifetime);
+	_scroll->events() | rpl::on_next([=](not_null<QEvent*> event) {
+		if (event->type() == QEvent::Hide
+			|| event->type() == QEvent::KeyPress
+			|| event->type() == QEvent::MouseButtonPress) {
+			stopPostScrolling();
+			return;
+		} else if (event->type() != QEvent::Wheel) {
+			return;
+		}
+		const auto wheel = static_cast<QWheelEvent*>(event.get());
+		if (wheel->phase() != Qt::NoScrollPhase) {
+			return;
+		}
+		const auto delta = wheel->pixelDelta().isNull()
+			? wheel->angleDelta()
+			: wheel->pixelDelta();
+		if (std::abs(delta.y()) > std::abs(delta.x())) {
+			begin();
+			if (_postStart >= 0) {
+				_postIdle.callOnce(kPostWheelIdle);
+			}
+		}
+	}, _postLifetime);
+}
+
+void PullToNextChannel::stopPostScrolling() {
+	_postStart = -1;
+	_postIdle.cancel();
+	_postSnap.stop();
+}
+
+void PullToNextChannel::snapToPost() {
+	const auto from = std::exchange(_postStart, -1);
+	const auto top = _scroll->scrollTop();
+	const auto limit = _scroll->scrollTopMax();
+	if (from < 0
+		|| std::abs(top - from) < st::normalFont->height
+		|| top <= 0
+		|| top >= limit
+		|| !_history
+		|| _pulling
+		|| _jumping
+		|| !_scroll->isVisible()
+		|| _scroll->position().overscroll
+		|| _scroll->movement() != Ui::ElasticScrollMovement::None
+		|| !Ayu::Fluida::PostPagingEnabled()) {
+		return;
+	}
+	const auto viewport = _scroll->height();
+	const auto center = top + viewport / 2;
+	const auto fits = [=](Element *view) {
+		return view
+			&& view->data()->isPost()
+			&& !view->data()->isSponsored()
+			&& !view->isHidden()
+			&& view->height() > 0
+			&& view->height() < viewport;
+	};
+	const auto [view, offset] = _viewAt(center);
+	if (!fits(view) || offset < 0 || offset >= view->height()) {
+		return;
+	}
+	auto target = top - offset + view->height() / 2;
+	const auto down = (top > from);
+	if (down ? (target <= from) : (target >= from)) {
+		const auto y = center - offset + (down ? view->height() : -1);
+		const auto [next, shift] = _viewAt(y);
+		if (!fits(next) || next == view) {
+			return;
+		}
+		target = y - shift + next->height() / 2 - viewport / 2;
+	}
+	target = std::clamp(target, 0, limit);
+	if (target == top) {
+		return;
+	} else if (anim::Disabled() || PowerSaving::On(PowerSaving::kAnimations)) {
+		_scroll->scrollToY(target);
+		return;
+	}
+	_postExpectedTop = top;
+	_postSnap.start([=](float64 progress) {
+		if (_scroll->scrollTop() != _postExpectedTop
+			|| _scroll->height() != viewport
+			|| _scroll->scrollTopMax() != limit
+			|| _scroll->position().overscroll) {
+			_postSnap.stop();
+			return;
+		}
+		_postExpectedTop = anim::interpolate(top, target, progress);
+		_scroll->scrollToY(_postExpectedTop);
+	}, 0., 1., kPostSnapDuration, anim::easeOutCubic);
 }
 
 void PullToNextChannel::updatePullCurve() {
@@ -997,6 +1125,7 @@ void PullToNextChannel::clearState() {
 }
 
 void PullToNextChannel::reset(anim::type animated) {
+	stopPostScrolling();
 	_expand.stop();
 	clearState();
 	_scroll->setContentBottomInset(0);

@@ -37,6 +37,9 @@ struct AccountsEvents {
 AccountsEvents SetupAccounts(
 	not_null<Ui::VerticalLayout*> container,
 	not_null<Window::SessionController*> controller);
+void AddAccount(
+	not_null<Window::SessionController*> controller,
+	bool newWindow);
 
 void UpdatePhotoLocally(not_null<UserData*> user, const QImage &image);
 

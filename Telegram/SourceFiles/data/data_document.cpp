@@ -342,7 +342,7 @@ DocumentData::DocumentData(not_null<Data::Session*> owner, DocumentId id)
 
 DocumentData::~DocumentData() {
 	base::take(_thumbnail.loader).reset();
-	base::take(_videoThumbnail.loader).reset();
+	base::take(_videoThumbnail).reset();
 	destroyLoader();
 }
 
@@ -548,7 +548,9 @@ void DocumentData::setattributes(
 			_inlineThumbnailBytes = {};
 			_flags &= ~Flag::InlineThumbnailIsPath;
 			_thumbnail.clear();
-			_videoThumbnail.clear();
+			if (_videoThumbnail) {
+				_videoThumbnail->clear();
+			}
 		}
 	}
 
@@ -809,12 +811,19 @@ void DocumentData::updateThumbnails(
 				media->setThumbnail(std::move(preloaded));
 			}
 		});
-	Data::UpdateCloudFile(
-		_videoThumbnail,
-		videoThumbnail,
-		owner().cache(),
-		Data::kAnimationCacheTag,
-		[&](Data::FileOrigin origin) { loadVideoThumbnail(origin); });
+	if (videoThumbnail.location.valid()
+		|| videoThumbnail.progressivePartSize
+		|| (videoThumbnail.location.width() && videoThumbnail.location.height())) {
+		if (!_videoThumbnail) {
+			_videoThumbnail = std::make_unique<Data::CloudFile>();
+		}
+		Data::UpdateCloudFile(
+			*_videoThumbnail,
+			videoThumbnail,
+			owner().cache(),
+			Data::kAnimationCacheTag,
+			[&](Data::FileOrigin origin) { loadVideoThumbnail(origin); });
+	}
 }
 
 bool DocumentData::isWallPaper() const {
@@ -915,14 +924,17 @@ int DocumentData::thumbnailByteSize() const {
 }
 
 bool DocumentData::hasVideoThumbnail() const {
-	return _videoThumbnail.location.valid();
+	return _videoThumbnail && _videoThumbnail->location.valid();
 }
 
 bool DocumentData::videoThumbnailLoading() const {
-	return _videoThumbnail.loader != nullptr;
+	return _videoThumbnail && _videoThumbnail->loader;
 }
 
 void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
+	if (!_videoThumbnail) {
+		return;
+	}
 	const auto autoLoading = false;
 	const auto finalCheck = [=] {
 		if (const auto active = activeMediaView()) {
@@ -937,7 +949,7 @@ void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 	};
 	Data::LoadCloudFile(
 		&session(),
-		_videoThumbnail,
+		*_videoThumbnail,
 		origin,
 		LoadFromCloudOrLocal,
 		autoLoading,
@@ -947,11 +959,12 @@ void DocumentData::loadVideoThumbnail(Data::FileOrigin origin) {
 }
 
 const ImageLocation &DocumentData::videoThumbnailLocation() const {
-	return _videoThumbnail.location;
+	static const auto empty = ImageLocation();
+	return _videoThumbnail ? _videoThumbnail->location : empty;
 }
 
 int DocumentData::videoThumbnailByteSize() const {
-	return _videoThumbnail.byteSize;
+	return _videoThumbnail ? _videoThumbnail->byteSize : 0;
 }
 
 Storage::Cache::Key DocumentData::goodThumbnailCacheKey() const {
@@ -1816,7 +1829,9 @@ QByteArray DocumentData::fileReference() const {
 void DocumentData::refreshFileReference(const QByteArray &value) {
 	_fileReference = value;
 	_thumbnail.location.refreshFileReference(value);
-	_videoThumbnail.location.refreshFileReference(value);
+	if (_videoThumbnail) {
+		_videoThumbnail->location.refreshFileReference(value);
+	}
 }
 
 QString DocumentData::filename() const {

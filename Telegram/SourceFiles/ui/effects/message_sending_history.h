@@ -10,12 +10,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/animations.h"
 
 class HistoryItem;
+class Painter;
 
 namespace HistoryView {
+class Element;
 enum class ElementChatMode : char;
 } // namespace HistoryView
 
 namespace Ui {
+
+struct ChatPaintContext;
 
 struct ItemRevealAnimation {
 	Animations::Simple animation;
@@ -23,7 +27,19 @@ struct ItemRevealAnimation {
 	int height = 0;
 	int lift = 0;
 
+	void start(
+		not_null<HistoryView::Element*> view,
+		Fn<void()> callback,
+		crl::time duration,
+		anim::transition transition);
 	[[nodiscard]] int current() const;
+	void draw(
+		Painter &p,
+		not_null<HistoryView::Element*> view,
+		const ChatPaintContext &context) const;
+
+private:
+	bool _incoming = false;
 };
 
 struct ItemRevealLift {

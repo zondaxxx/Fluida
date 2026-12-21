@@ -25,6 +25,7 @@ namespace Ui {
 class SlideAnimation;
 class CrossFadeAnimation;
 class FlatLabel;
+class LinkButton;
 template <typename Widget>
 class FadeWrap;
 } // namespace Ui
@@ -112,6 +113,9 @@ protected:
 
 	void setTitleText(rpl::producer<QString> titleText);
 	void setDescriptionText(v::text::data &&descriptionText);
+	[[nodiscard]] Ui::LinkButton *createLoginLink(
+		const QString &text,
+		int top);
 	bool paintAnimated(QPainter &p, QRect clip);
 
 	void fillSentCodeData(const MTPDauth_sentCode &type);
@@ -128,6 +132,7 @@ protected:
 		bool tagsEnabled);
 
 	void goBack();
+	[[nodiscard]] Step *stepBelow() const;
 
 	template <typename StepType>
 	void goNext() {
@@ -191,8 +196,6 @@ private:
 
 	void goNext(Step *step);
 	void goReplace(Step *step, Animate animate);
-	[[nodiscard]] Step *stepBelow() const;
-
 	[[nodiscard]] CoverAnimation prepareCoverAnimation(Step *step);
 	[[nodiscard]] QPixmap prepareContentSnapshot();
 	[[nodiscard]] QPixmap prepareSlideAnimation();

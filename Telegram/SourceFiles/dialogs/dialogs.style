@@ -91,6 +91,17 @@ dialogsDateSkip: 5px;
 dialogsRowHeight: 62px;
 dialogsFilterPadding: point(7px, 7px);
 dialogsFilterSkip: 4px;
+fluidaDialogInset: margins(8px, 2px, 8px, 2px);
+fluidaDialogRadius: 18px;
+fluidaDialogDateFont: font(11px);
+fluidaChatTitle: TextStyle(semiboldTextStyle) {
+	font: font(16px semibold);
+}
+fluidaChatNameReserve: 164px;
+fluidaChatDragWidth: 96px;
+fluidaChatActionSkip: 4px;
+fluidaVideoCall: icon {{ "info/info_media_video", menuIconFg }};
+fluidaVideoCallOver: icon {{ "info/info_media_video", menuIconFgOver }};
 
 defaultDialogRow: DialogRow {
 	height: dialogsRowHeight;
@@ -100,6 +111,14 @@ defaultDialogRow: DialogRow {
 	nameTop: 10px;
 	textLeft: 68px;
 	textTop: 34px;
+}
+fluidaDialogRow: DialogRow(defaultDialogRow) {
+	padding: margins(17px, 10px, 18px, 10px);
+	photoSize: 42px;
+	nameLeft: 70px;
+	nameTop: 11px;
+	textLeft: 70px;
+	textTop: 32px;
 }
 communityRequestableListItem: PeerListItem(defaultPeerListItem) {
 	height: dialogsRowHeight;            // == st::defaultDialogRow.height (62px)

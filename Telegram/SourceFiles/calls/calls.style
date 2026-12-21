@@ -41,6 +41,25 @@ callWidthMin: 380px;
 callHeightMin: 520px;
 callWidth: 720px;
 callHeight: 540px;
+callMonoSize: size(438px, 554px);
+callMonoCard: size(364px, 116px);
+callMonoCardInset: 24px;
+callMonoCardPhoto: 56px;
+callMonoCardMargin: 18px;
+callMonoCardSkip: 14px;
+callMonoCardStep: 54px;
+callMonoCardName: font(16px semibold);
+callMonoCardStatus: font(14px);
+callMonoCardTextSkip: 4px;
+callMonoStep: 88px;
+callMonoBottom: 74px;
+callMonoControlsRise: 28px;
+callMonoMuteIcon: icon {{ "calls/calls_mute_userpic", callHangupBg }};
+callMonoPitch: 3px;
+callMonoCornerRadius: 28px;
+callMonoBarWidth: 2px;
+callMonoBarGap: 2px;
+callMonoBarSkip: 9px;
 
 callBottomControlsHeight: 87px;
 
@@ -66,6 +85,13 @@ callBodyLayout: CallBodyLayout {
 	muteStroke: 3px;
 	muteSize: 36px;
 	mutePosition: point(140px, 135px);
+}
+callBodyMono: CallBodyLayout(callBodyLayout) {
+	height: 336px;
+	photoSize: 156px;
+	photoTop: 70px;
+	nameTop: 281px;
+	statusTop: 325px;
 }
 callBodyWithPreview: CallBodyLayout {
 	height: 185px;
@@ -133,6 +159,16 @@ callAnswer: CallButton {
 	outerBg: callAnswerBgOuter;
 	label: callButtonLabel;
 }
+callMonoAnswer: CallButton(callAnswer) {
+	button: IconButton(callButton) {
+		icon: icon {{ "calls/call_answer", activeButtonFg }};
+		ripple: RippleAnimation(defaultRippleAnimation) {
+			color: activeButtonBgRipple;
+		}
+	}
+	bg: activeButtonBg;
+	outerBg: activeButtonBgRipple;
+}
 callStartVideo: CallButton(callAnswer) {
 	button: IconButton(callButton) {
 		icon: icon {{ "calls/call_camera_active", callIconFg }};
@@ -195,6 +231,50 @@ callCameraUnmute: CallButton(callMicrophoneUnmute) {
 			color: callIconActiveRipple;
 		}
 	}
+}
+callMonoButton: IconButton(callButton) {
+	rippleAreaPosition: point(4px, 4px);
+	rippleAreaSize: 60px;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: callMuteRipple;
+	}
+}
+callMonoMicrophone: CallButton(callMicrophoneMute) {
+	button: IconButton(callMonoButton) {
+		icon: icon {{ "calls/call_record_active", callIconFg }};
+	}
+	bgSize: 60px;
+	bgPosition: point(4px, 4px);
+	cornerButtonBorder: 0px;
+}
+callMonoMicrophoneMuted: CallButton(callMonoMicrophone) {
+	button: IconButton(callMonoButton) {
+		icon: icon {{ "calls/call_record_muted", callIconFgActive }};
+		ripple: RippleAnimation(defaultRippleAnimation) {
+			color: callIconActiveRipple;
+		}
+	}
+	bg: callIconBgActive;
+}
+callMonoCamera: CallButton(callMonoMicrophone) {
+	button: IconButton(callMonoButton) {
+		icon: icon {{ "calls/call_camera_active", callIconFg }};
+	}
+}
+callMonoSpeaker: CallButton(callMonoMicrophone) {
+	button: IconButton(callMonoButton) {
+		icon: icon {{ "player/player_volume_on", callIconFg }};
+		iconPosition: point(-1px, 22px);
+	}
+}
+callMonoHangup: CallButton(callMonoMicrophone) {
+	button: IconButton(callMonoButton) {
+		icon: icon {{ "calls/call_discard", callIconFg }};
+		ripple: RippleAnimation(defaultRippleAnimation) {
+			color: callHangupRipple;
+		}
+	}
+	bg: callHangupBg;
 }
 callAddPeople: CallButton(callAnswer) {
 	button: IconButton(callButton) {
@@ -354,6 +434,12 @@ callName: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	style: TextStyle(defaultTextStyle) {
 		font: font(21px semibold);
+	}
+}
+callMonoName: FlatLabel(callName) {
+	maxHeight: 36px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(28px bold);
 	}
 }
 callStatus: FlatLabel(defaultFlatLabel) {

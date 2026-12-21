@@ -53,6 +53,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <propkey.h>
 #include <propvarutil.h>
+#include "ayu/ui/liquid_glass.h"
 
 
 // Taken from qtbase/src/gui/image/qpixmap_win.cpp
@@ -468,7 +469,46 @@ void MainWindow::setupNativeWindowFrame() {
 		Window::Theme::IsNightModeValue()
 	) | rpl::skip(1) | rpl::on_next([=](bool native, bool night) {
 		validateWindowTheme(native, night);
+		updateLiquidGlass();
 	}, lifetime());
+}
+
+void MainWindow::updateLiquidGlass() {
+	const auto window = reinterpret_cast<HWND>(internalWinId());
+	if (!window || !Ayu::SupportsWindowGlass()) {
+		return;
+	}
+	const auto enabled = AyuSettings::getInstance().liquidGlass()
+		&& !(GetWindowLongPtr(window, GWL_EXSTYLE) & WS_EX_LAYERED);
+	if (!enabled && !property(Ayu::kGlassActive).toBool()) {
+		return;
+	}
+
+	const auto setBackdrop = [=](DWM_SYSTEMBACKDROP_TYPE type) {
+		return DwmSetWindowAttribute(
+			window,
+			DWMWA_SYSTEMBACKDROP_TYPE,
+			&type,
+			sizeof(type));
+	};
+	constexpr auto glass = MARGINS{ -1 };
+	const auto active = enabled
+		&& SUCCEEDED(setBackdrop(DWMSBT_TRANSIENTWINDOW))
+		&& SUCCEEDED(DwmExtendFrameIntoClientArea(window, &glass));
+	if (!active) {
+		const auto reset = MARGINS();
+		DwmExtendFrameIntoClientArea(window, &reset);
+		setBackdrop(DWMSBT_AUTO);
+	}
+	if (!Core::App().settings().nativeWindowFrame()) {
+		const auto dark = BOOL(active && Window::Theme::IsNightMode());
+		DwmSetWindowAttribute(
+			window,
+			DWMWA_USE_IMMERSIVE_DARK_MODE,
+			&dark,
+			sizeof(dark));
+	}
+	setLiquidGlassActive(active);
 }
 
 void MainWindow::shadowsActivate() {
@@ -616,6 +656,8 @@ bool MainWindow::nativeEvent(
 			Core::Sandbox::Instance().customEnterFromEventLoop([&] {
 				imeCompositionStartReceived();
 			});
+		} else if (msg->message == WM_DWMCOMPOSITIONCHANGED) {
+			updateLiquidGlass();
 		}
 	}
 	return false;
@@ -728,6 +770,12 @@ void MainWindow::initHook() {
 	validateWindowTheme(
 		Core::App().settings().nativeWindowFrame(),
 		Window::Theme::IsNightMode());
+	rpl::combine(
+		winIdValue(),
+		AyuSettings::getInstance().liquidGlassValue()
+	) | rpl::on_next([this] {
+		updateLiquidGlass();
+	}, lifetime());
 }
 
 void MainWindow::validateWindowTheme(bool native, bool night) {

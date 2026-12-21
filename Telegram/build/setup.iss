@@ -1,8 +1,8 @@
-#define MyAppShortName "AyuGram"
-#define MyAppName "AyuGram Desktop"
+#define MyAppShortName "Fluida"
+#define MyAppName "Fluida"
 #define MyAppPublisher "Radolyn Labs"
 #define MyAppURL "https://github.com/AyuGram"
-#define MyAppExeName "AyuGram.exe"
+#define MyAppExeName "Fluida.exe"
 #define MyAppId "53F49750-6209-4FBF-9CA8-7A333C87D666"
 #define CurrentYear GetDateTimeString('yyyy','','')
 
@@ -11,7 +11,7 @@
 ; Do not use the same AppId value in installers for other applications.
 ; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
 AppId={{{#MyAppId}}
-AppName={#MyAppName}
+AppName={#MyAppShortName}
 AppVersion={#MyAppVersion}
 AppCopyright={#MyAppPublisher} 2014-{#CurrentYear}
 AppPublisher={#MyAppPublisher}
@@ -19,12 +19,12 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={userappdata}\{#MyAppName}
-DefaultGroupName={#MyAppName}
+DefaultGroupName={#MyAppShortName}
 AllowNoIcons=yes
 OutputDir={#ReleasePath}
-SetupIconFile={#SourcePath}..\Resources\art\icon256.ico
-UninstallDisplayName={#MyAppName}
-UninstallDisplayIcon={app}\Telegram.exe
+SetupIconFile={#SourcePath}..\Resources\art\ayu\default\app_icon.ico
+UninstallDisplayName={#MyAppShortName}
+UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma
 SolidCompression=yes
 DisableStartupPrompt=yes
@@ -38,11 +38,11 @@ SignTool=sha256
 
 #ifndef MyOutputBaseFilename
   #if MyBuildTarget == "winarm"
-    #define MyOutputBaseFilename "ayusetup-arm64." + MyAppVersionFull
+    #define MyOutputBaseFilename "fluida-setup-arm64." + MyAppVersionFull
   #elif MyBuildTarget == "win64"
-    #define MyOutputBaseFilename "ayusetup-x64." + MyAppVersionFull
+    #define MyOutputBaseFilename "fluida-setup-x64." + MyAppVersionFull
   #else
-    #define MyOutputBaseFilename "ayusetup." + MyAppVersionFull
+    #define MyOutputBaseFilename "fluida-setup." + MyAppVersionFull
   #endif
 #endif
 OutputBaseFilename={#MyOutputBaseFilename}
@@ -50,15 +50,15 @@ OutputBaseFilename={#MyOutputBaseFilename}
 #if MyBuildTarget == "winarm"
   ArchitecturesAllowed="arm64"
   #define ArchModulesFolder "arm64"
-  AppVerName={#MyAppName} {#MyAppVersion} arm64
+  AppVerName={#MyAppShortName} {#MyAppVersion} arm64
 #elif MyBuildTarget == "win64"
   ArchitecturesAllowed="x64compatible"
   ArchitecturesInstallIn64BitMode="x64compatible"
   #define ArchModulesFolder "x64"
-  AppVerName={#MyAppName} {#MyAppVersion} 64bit
+  AppVerName={#MyAppShortName} {#MyAppVersion} 64bit
 #else
   #define ArchModulesFolder "x86"
-  AppVerName={#MyAppName} {#MyAppVersion} 32bit
+  AppVerName={#MyAppShortName} {#MyAppVersion} 32bit
 #endif
 
 #define ModulesFolder "modules\" + ArchModulesFolder
@@ -78,7 +78,7 @@ Name: "ua";      MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#ReleasePath}\Telegram.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ReleasePath}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleasePath}\Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleasePath}\{#ModulesFolder}\TelegramWidgetHelper.exe"; DestDir: "{app}\{#ModulesFolder}"; Flags: ignoreversion
 #if MyBuildTarget != "winarm"

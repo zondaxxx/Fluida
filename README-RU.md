@@ -1,10 +1,14 @@
-# AyuGram
+# Fluida
 
-![AyuGram Лого](.github/AyuGram.png) ![AyuChan](.github/AyuChan.png)
+<img src="Telegram/Resources/art/ayu/default/app.png" width="100" alt="Fluida">
 
 [ [English](README.md)  | Русский ]
 
-## Функции и Фишки
+Клиент Telegram для компьютера на базе [AyuGram](https://github.com/AyuGram/AyuGramDesktop) и [Telegram Desktop](https://github.com/telegramdesktop/tdesktop).
+
+[Fluida для macOS](docs/fluida.md)
+
+## Возможности Fluida
 
 - Полный режим призрака (настраиваемый)
 - История удалений и изменений сообщений
@@ -13,28 +17,22 @@
 - Локальный телеграм премиум
 - Переводчик
 - Превью медиа и быстрая реакция при сильном нажатии на тачпад (macOS)
-- Улучшенный вид
+- Оформление Mono и Liquid Glass со светлой и тёмной палитрами
+- Переход от входа к профилю, анимации отправки сообщений и навигация по постам
 
-И многое другое. Посмотрите нашу [Документацию](https://docs.ayugram.one/desktop/) для более подробной информации.
+Функции исходного проекта описаны в [документации AyuGram](https://docs.ayugram.one/desktop/).
 
-<h3>
-  <details>
-    <summary>Превью</summary>
-    <table>
-      <tr>
-        <td><img src='.github/demos/demo1.png' width='268' alt='Preferences'></td>
-        <td><img src='.github/demos/demo2.png' width='268' alt='AyuGram Options'></td>
-        <td><img src='.github/demos/demo3.png' width='268' alt='Message Filters'></td>
-      </tr>
-      <tr>
-        <td><img src='.github/demos/demo4.png' width='268' alt='Appearance'></td>
-        <td><img src='.github/demos/demo5.png' width='268' alt='Chats'></td>
-      </tr>
-    </table>
-  </details>
-</h3>
+## Скачать
 
-## Установка
+### macOS (Apple Silicon)
+
+Актуальный DMG-образ доступен на странице [GitHub Releases](https://github.com/zondaxxx/Fluida/releases/latest).
+
+Подробности по установке и возможностям описаны в [руководстве Fluida](docs/fluida.md).
+
+## Загрузки исходного проекта AyuGram
+
+Команды ниже устанавливают AyuGram. Инструкции для Fluida находятся [в отдельном руководстве](docs/fluida.md).
 
 ### Windows
 
@@ -126,9 +124,7 @@ Flatpak: https://github.com/0FL01/AyuGramDesktop-flatpak
 
 ## Пожертвования
 
-Вам нравится использовать **AyuGram**? Оставьте нам чаевые!
-
-[Здесь доступные варианты.](https://docs.ayugram.one/donate/)
+[Поддержать разработчиков исходного проекта AyuGram](https://docs.ayugram.one/donate/)
 
 ## Использованные материалы
 

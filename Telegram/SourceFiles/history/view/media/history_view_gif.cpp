@@ -71,6 +71,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/ui/fluida.h"
 
 
 namespace HistoryView {
@@ -348,7 +349,9 @@ QSize Gif::countThumbSize(int &inOutWidthMax) const {
 		} else if (_data->isVideoFile()) {
 			return st::maxMediaSize;
 		} else if (_data->isVideoMessage()) {
-			return st::maxVideoMessageSize;
+			return Ayu::Fluida::Enabled()
+				? st::maxVideoMessageSize * 3 / 5
+				: st::maxVideoMessageSize;
 		}
 		return st::maxGifSize;
 	}();

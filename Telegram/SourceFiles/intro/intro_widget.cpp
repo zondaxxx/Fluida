@@ -47,15 +47,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_intro.h"
 #include "styles/style_layers.h"
+#include "styles/style_window.h"
 
 // AyuGram includes
+#include "ayu/ui/fluida.h"
 #include "boxes/about_box.h"
+#include "boxes/language_box.h"
+#include "core/version.h"
 
 
 namespace Intro {
 namespace {
 
 using namespace ::Intro::details;
+
+[[nodiscard]] int TitleInset() {
+	return (Platform::IsMac() && Ayu::Fluida::Enabled())
+		? st::fluidaMacSidebarWidth
+		: 0;
+}
 
 [[nodiscard]] QString ComputeNewAccountCountry() {
 	if (const auto parent
@@ -87,12 +97,8 @@ Widget::Widget(
 })
 , _nextStyle(&st::introNextButton)
 , _back(this, object_ptr<Ui::IconButton>(this, st::introBackButton))
-, _settings(
-	this,
-	object_ptr<Ui::RoundButton>(
-		this,
-		tr::lng_menu_settings(),
-		st::defaultBoxButton))
+, _settings(this, object_ptr<Ui::IconButton>(this, st::introMonoSettings))
+, _language(this, tr::lng_language_name(tr::now), st::introMonoLanguage)
 , _next(
 	this,
 	object_ptr<Ui::RoundButton>(this, nullptr, *_nextStyle))
@@ -101,7 +107,16 @@ Widget::Widget(
 		this,
 		account,
 		rpl::single(true))) {
-	_settings->entity()->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
+	setProperty("fluidaWindowDrag", true);
+	const auto languageGuard = Ui::CreateChild<base::binary_guard>(
+		_language.get());
+	_language->setClickedCallback([=] {
+		*languageGuard = LanguageBox::Show(nullptr);
+	});
+	tr::lng_menu_settings() | rpl::on_next([=](const QString &text) {
+		_settings->entity()->setAccessibleName(text);
+	}, lifetime());
+	_next->entity()->setFullRadius(true);
 	controller->setDefaultFloatPlayerDelegate(floatPlayerDelegate());
 
 	getData()->country = ComputeNewAccountCountry();
@@ -148,7 +163,9 @@ Widget::Widget(
 	}, lifetime());
 
 	_back->entity()->setClickedCallback([=] { backRequested(); });
-	_back->entity()->setAccessibleName(tr::lng_go_back(tr::now));
+	tr::lng_go_back() | rpl::on_next([=](const QString &text) {
+		_back->entity()->setAccessibleName(text);
+	}, lifetime());
 	_back->hide(anim::type::instant);
 
 	if (_changeLanguage) {
@@ -180,7 +197,21 @@ Widget::Widget(
 		}, lifetime());
 	}
 
-	_footer->setText(u"AyuGram Desktop v%1"_q.arg(currentVersionText()));
+	_footer->setText(u"%1 v%2"_q.arg(
+		AppDisplayName.utf16(),
+		currentVersionText()));
+	updateControlsGeometry();
+}
+
+std::optional<QPoint> Widget::welcomeOrigin() const {
+	if (!_data.creatingSession) {
+		return std::nullopt;
+	} else if (const auto qr = dynamic_cast<QrWidget*>(getStep())) {
+		return qr->mapTo(parentWidget(), qr->logoCenter());
+	}
+	return mapToParent(_next->isHidden()
+		? rect().center()
+		: _next->geometry().center());
 }
 
 rpl::producer<> Widget::showSettingsRequested() const {
@@ -231,6 +262,7 @@ bool Widget::floatPlayerHandleWheelEvent(QEvent *e) {
 }
 
 void Widget::refreshLang() {
+	_language->setText(tr::lng_language_name(tr::now));
 	_changeLanguage.destroy();
 	createLanguageLink();
 	InvokeQueued(this, [this] { updateControlsGeometry(); });
@@ -323,6 +355,7 @@ void Widget::checkUpdateStatus() {
 				tr::lng_menu_update(),
 				st::defaultBoxButton));
 		_update->entity()->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
+		_update->entity()->setFullRadius(true);
 		if (!_showAnimation) {
 			_update->setVisible(true);
 		}
@@ -358,6 +391,7 @@ void Widget::setupStep() {
 			_next.create(
 				this,
 				object_ptr<Ui::RoundButton>(this, nullptr, *nextStyle));
+			_next->entity()->setFullRadius(true);
 			showControls();
 			updateControlsGeometry();
 			_next->toggle(wasShown, anim::type::instant);
@@ -444,6 +478,10 @@ void Widget::hideAndDestroy(object_ptr<Ui::FadeWrap<Ui::RpWidget>> widget) {
 }
 
 void Widget::fixOrder() {
+	const auto qr = (dynamic_cast<QrWidget*>(getStep()) != nullptr);
+	updateControlsGeometry();
+	_language->setVisible(qr);
+	_language->raise();
 	_next->raise();
 	if (_update) _update->raise();
 	if (_changeLanguage) _changeLanguage->raise();
@@ -501,6 +539,7 @@ void Widget::showResetButton() {
 			tr::lng_signin_reset_account(),
 			st::introResetButton);
 		entity->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
+		entity->setFullRadius(true);
 		_resetAccount.create(this, std::move(entity));
 		_resetAccount->hide(anim::type::instant);
 		_resetAccount->entity()->setClickedCallback([this] { resetAccount(); });
@@ -706,6 +745,8 @@ void Widget::showTerms(Fn<void()> callback) {
 
 void Widget::showControls() {
 	getStep()->show();
+	const auto qr = (dynamic_cast<QrWidget*>(getStep()) != nullptr);
+	_language->setVisible(qr);
 	setupNextButton();
 	_next->toggle(_nextShown, anim::type::instant);
 	_nextShownAnimation.stop();
@@ -759,6 +800,7 @@ void Widget::setupNextButton() {
 
 void Widget::hideControls() {
 	getStep()->hide();
+	_language->hide();
 	_next->hide(anim::type::instant);
 	_connecting->setForceHidden(true);
 	_settings->hide(anim::type::instant);
@@ -798,18 +840,59 @@ void Widget::showFinished() {
 }
 
 void Widget::paintEvent(QPaintEvent *e) {
-	const auto trivial = (rect() == e->rect());
-	setMouseTracking(true);
-
-	QPainter p(this);
-	if (!trivial) {
-		p.setClipRect(e->rect());
-	}
+	auto p = QPainter(this);
+	const auto qr = (dynamic_cast<QrWidget*>(getStep()) != nullptr);
+	p.fillRect(e->rect(), qr ? st::windowBg->b : st::sideBarBg->b);
 	if (_showAnimation) {
 		_showAnimation->paintContents(p);
 		return;
 	}
-	p.fillRect(e->rect(), st::windowBg);
+	p.setRenderHint(QPainter::Antialiasing);
+	const auto fg = st::windowFg->c;
+	const auto header = st::introBackButton.height;
+	const auto inset = st::introMonoHeaderInset;
+	const auto wide = (width() >= st::introMonoHeaderWidth);
+	if (wide || !getStep()->hasBack()) {
+		const auto left = TitleInset() + (getStep()->hasBack() ? _back->width() : inset);
+		const auto logo = st::introMonoHeaderLogo;
+		const auto art = myrtlrect(QRect(left, 0, logo, header));
+		st::introQrPlane.paintInCenter(p, art, st::windowBgActive->c);
+		const auto textLeft = left + logo + st::introMonoHeaderGap;
+		const auto name = AppDisplayName.utf16();
+		const auto textWidth = st::introMonoHeaderBrand->width(name);
+		if (wide || (!_update && !_testModeLabel
+			&& textLeft + textWidth + _language->width() + _settings->width()
+				+ 2 * inset < width())) {
+			p.setFont(st::introMonoHeaderBrand->f);
+			p.setPen(fg);
+			p.drawText(
+				myrtlrect(QRect(textLeft, 0, textWidth, header)),
+				Qt::AlignCenter,
+				name);
+		}
+	}
+	if (!_language->isHidden() && wide) {
+		const auto radius = st::introMonoHeaderGlobe / 2.;
+		const auto center = QPointF(
+			rtl() ? _language->geometry().right() + radius
+				: _language->geometry().left() - radius,
+			_language->geometry().center().y());
+		p.setPen(QPen(fg, st::lineWidth));
+		p.drawEllipse(center, radius, radius);
+		p.drawEllipse(center, radius * .45, radius);
+		p.drawLine(center - QPointF(radius, 0), center + QPointF(radius, 0));
+	}
+	if (!qr) {
+		const auto skip = st::introMonoPanelSkip;
+		const auto panel = QRect(
+			(width() - st::introMonoPanelWidth) / 2,
+			getStep()->contentTop() - skip,
+			st::introMonoPanelWidth,
+			st::introHeight + 2 * skip);
+		p.setBrush(st::windowBg->b);
+		p.setPen(Qt::NoPen);
+		p.drawRoundedRect(panel, st::introMonoPanelRadius, st::introMonoPanelRadius);
+	}
 }
 
 void Widget::resizeEvent(QResizeEvent *e) {
@@ -832,7 +915,14 @@ void Widget::updateControlsGeometry() {
 		_controlsTopFrom,
 		getStep()->hasCover() ? st::introCoverHeight : 0,
 		shown);
-	_settings->moveToRight(skip, controlsTop + skip);
+	_settings->moveToRight(skip, controlsTop);
+	const auto right = skip + _settings->width();
+	const auto extra = _update ? _update->width() + skip
+		: _testModeLabel ? _testModeLabel->width() + skip
+		: 0;
+	_language->moveToRight(
+		right + extra,
+		controlsTop + (_settings->height() - _language->height()) / 2);
 	if (_testModeLabel) {
 		_testModeLabel->moveToRight(
 			skip + _settings->width() + skip,
@@ -845,7 +935,7 @@ void Widget::updateControlsGeometry() {
 			skip + _settings->width() + skip,
 			_settings->y());
 	}
-	_back->moveToLeft(0, controlsTop);
+	_back->moveToLeft(TitleInset(), controlsTop);
 
 	auto nextTopTo = getStep()->contentTop() + st::introNextTop;
 	auto nextTop = anim::interpolate(_nextTopFrom, nextTopTo, shown);
@@ -877,6 +967,10 @@ void Widget::updateControlsGeometry() {
 	_footer->move(
 		(width() - _footer->width()) / 2,
 		height() - _footer->height() - st::lineWidth * 6);
+	_footer->setVisible(!dynamic_cast<QrWidget*>(getStep())
+		&& !_terms
+		&& !_resetAccount
+		&& _footer->y() >= getStep()->contentTop() + st::introHeight);
 }
 
 void Widget::keyPressEvent(QKeyEvent *e) {

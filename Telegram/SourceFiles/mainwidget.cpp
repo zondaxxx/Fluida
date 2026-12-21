@@ -110,9 +110,30 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/fluida_page.h"
+#include "styles/style_info.h"
+#include "ui/power_saving.h"
 
 
 namespace {
+
+constexpr auto kChatRevealDuration = crl::time(210);
+
+[[nodiscard]] bool IsFullWidthSection(
+		Window::SectionWidget *section,
+		PeerData *peer) {
+	if (Ayu::Fluida::PageFor(section) != Ayu::Fluida::Page::None) {
+		return true;
+	}
+	if (!Ayu::Fluida::Enabled()) {
+		return false;
+	}
+	if (const auto chat = dynamic_cast<HistoryView::ChatWidget*>(section)) {
+		return chat->peer()->isSelf();
+	}
+	return !section && peer && peer->isSelf();
+}
 
 void ClearBotStartToken(PeerData *peer) {
 	if (peer && peer->isUser() && peer->asUser()->isBot()) {
@@ -309,6 +330,7 @@ MainWidget::MainWidget(
 , _playerPlaylist(this, _controller)
 , _changelogs(Core::Changelogs::Create(&controller->session())) {
 	if (_dialogs) {
+		Ayu::Fluida::InitLayout(_controller);
 		setupConnectingWidget();
 	}
 
@@ -450,7 +472,18 @@ MainWidget::MainWidget(
 		handleAdaptiveLayoutUpdate();
 	}, lifetime());
 
+	Ayu::Fluida::Changes() | rpl::on_next([=] {
+		Ayu::Fluida::InitLayout(_controller);
+		if (_controller->activeChatCurrent().peer() == session().user()
+			|| _fluidaPage.current() != Ayu::Fluida::Page::None) {
+			updateControlsGeometry();
+		}
+	}, lifetime());
+
 	if (_dialogs) {
+		_dialogs->quickFilterValue() | rpl::on_next([=](Dialogs::ChatTypeFilter filter) {
+			_history->setChannelWelcome(filter == Dialogs::ChatTypeFilter::Channels);
+		}, lifetime());
 		_dialogs->show();
 	}
 	if (_dialogs && isOneColumn()) {
@@ -1249,6 +1282,32 @@ void MainWidget::toggleFiltersMenu(bool value) const {
 	}
 }
 
+void MainWidget::setQuickFilter(Dialogs::ChatTypeFilter filter) {
+	if (!_dialogs) {
+		return;
+	}
+	_dialogs->setQuickFilter(filter);
+	if (!isOneColumn() && Ayu::Fluida::Enabled()) {
+		const auto peer = _controller->activeChatCurrent().peer();
+		const auto channels = (filter == Dialogs::ChatTypeFilter::Channels);
+		if (_fluidaPage.current() != Ayu::Fluida::Page::None
+			|| (peer && (peer->isSelf() || (channels && !peer->isBroadcast())))) {
+			_controller->clearSectionStack();
+		}
+	}
+}
+
+rpl::producer<Ayu::Fluida::Page> MainWidget::fluidaPageValue() const {
+	return _fluidaPage.value();
+}
+
+rpl::producer<Dialogs::ChatTypeFilter> MainWidget::quickFilterValue() const {
+	if (_dialogs) {
+		return _dialogs->quickFilterValue();
+	}
+	return rpl::single(Dialogs::ChatTypeFilter::All);
+}
+
 void MainWidget::setChatBackground(
 		const Data::WallPaper &background,
 		QImage &&image) {
@@ -1440,6 +1499,9 @@ bool MainWidget::showHistoryInDifferentWindow(
 		return !_dialogs;
 	}
 	const auto peer = session().data().peer(peerId);
+	if (isPrimary() && peer->isSelf() && Ayu::Fluida::Enabled()) {
+		return false;
+	}
 	if (const auto separateChat = _controller->windowId().chat()) {
 		if (const auto history = separateChat->asHistory()) {
 			if (history->peer == peer) {
@@ -1476,6 +1538,64 @@ bool MainWidget::showHistoryInDifferentWindow(
 		primary->activate();
 	}
 	return true;
+}
+
+void MainWidget::revealFluidaChat(
+		not_null<Ui::RpWidget*> section,
+		const SectionShow &params) {
+	_chatReveal = nullptr;
+	if (!Ayu::Fluida::Enabled()
+		|| isOneColumn()
+		|| !isPrimary()
+		|| _showAnimation
+		|| params.way != SectionShow::Way::ClearStack
+		|| params.activation == anim::activation::background
+		|| params.animated == anim::type::instant
+		|| anim::Disabled()
+		|| PowerSaving::On(PowerSaving::kAnimations)
+		|| _controller->window().locked()) {
+		return;
+	}
+	_chatReveal = base::make_unique_q<Ui::RpWidget>(section);
+	const auto cover = _chatReveal.get();
+	cover->setAttribute(Qt::WA_TransparentForMouseEvents);
+	cover->setGeometry(section->rect());
+	const auto animation = cover->lifetime().make_state<Ui::Animations::Simple>();
+	cover->paintOn([=](QPainter &p) {
+		if (cover->size() != section->size()) {
+			return;
+		}
+		const auto t = animation->value(1.);
+		const auto top = st::topBarHeight;
+		const auto bottom = std::max(top, cover->height() - top);
+		const auto paint = [&](int y, int end, float64 delay) {
+			const auto progress = std::clamp((t - delay) / .76, 0., 1.);
+			if (progress >= 1. || end <= y) {
+				return;
+			}
+			const auto clip = QRect(0, y, cover->width(), end - y);
+			p.save();
+			p.setClipRect(clip);
+			p.setOpacity(1. - anim::easeOutCubic(1., progress));
+			p.translate(0, backgroundFromY());
+			Window::SectionWidget::PaintBackground(
+				p,
+				_controller->currentChatTheme(),
+				QSize(cover->width(), height()),
+				clip.translated(0, -backgroundFromY()),
+				true);
+			p.restore();
+		};
+		paint(0, top, 0.);
+		paint(top, bottom, .12);
+		paint(bottom, cover->height(), .24);
+	});
+	cover->show();
+	animation->start([=] { cover->update(); }, 0., 1., kChatRevealDuration, anim::linear);
+	animation->setFinishedCallback([=] {
+		cover->hide();
+		cover->deleteLater();
+	});
 }
 
 void MainWidget::showHistory(
@@ -1733,19 +1853,18 @@ void MainWidget::showHistory(
 		_history->applyDraft(HistoryWidget::FieldHistoryAction::NewEntry);
 	}
 
-	auto noPeer = !_history->peer();
-	auto onlyDialogs = noPeer && isOneColumn();
+	const auto noPeer = !_history->peer();
 	_mainSection.destroy();
 
 	updateMainSectionShown();
-	updateControlsGeometry();
 
 	if (noPeer) {
 		_controller->setActiveChatEntry(Dialogs::Key());
 		_controller->setChatStyleTheme(_controller->defaultChatTheme());
 	}
+	updateControlsGeometry();
 
-	if (onlyDialogs) {
+	if (noPeer && isOneColumn()) {
 		Assert(_dialogs != nullptr);
 		_history->hide();
 		if (!_showAnimation) {
@@ -1773,6 +1892,9 @@ void MainWidget::showHistory(
 					animationParams);
 			} else {
 				_history->showFast();
+				if (!alreadyThatPeer) {
+					revealFluidaChat(_history.get(), params);
+				}
 				crl::on_main(this, [=] {
 					_controller->widget()->setInnerFocus();
 				});
@@ -2013,9 +2135,13 @@ bool MainWidget::saveSectionInStack(
 void MainWidget::showSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const SectionShow &params) {
-	if (_mainSection && _mainSection->showInternal(
-			memento.get(),
-			params)) {
+	const auto openSettings = isPrimary()
+		&& !params.thirdColumn
+		&& _fluidaPage.current() != Ayu::Fluida::Page::Settings
+		&& Ayu::Fluida::PageFor(memento.get()) == Ayu::Fluida::Page::Settings;
+	if (_mainSection
+		&& !openSettings
+		&& _mainSection->showInternal(memento.get(), params)) {
 		if (params.activation != anim::activation::background) {
 			_controller->window().hideSettingsAndLayer();
 		}
@@ -2167,6 +2293,9 @@ void MainWidget::showNewSection(
 		_history->width(),
 		height() - mainSectionTop);
 	const auto third = isThreeColumn() && params.thirdColumn;
+	const auto page = (isPrimary() && !params.thirdColumn)
+		? Ayu::Fluida::PageFor(memento.get())
+		: Ayu::Fluida::Page::None;
 	const auto layerRect = parentWidget()->rect();
 	if (Info::Profile::ShowBotWidgetPageWhenReady(
 			_controller,
@@ -2188,7 +2317,9 @@ void MainWidget::showNewSection(
 		: nullptr;
 	if (newThirdSection) {
 		saveInStack = false;
-	} else if (auto layer = memento->createLayer(_controller, layerRect)) {
+	} else if (auto layer = (page == Ayu::Fluida::Page::None)
+			? memento->createLayer(_controller, layerRect)
+			: nullptr) {
 		if (params.activation != anim::activation::background) {
 			_controller->hideLayer(anim::type::instant);
 		}
@@ -2204,6 +2335,9 @@ void MainWidget::showNewSection(
 
 	auto newMainSection = newThirdSection
 		? nullptr
+		: (page != Ayu::Fluida::Page::None)
+		? Ayu::Fluida::CreatePage(this, _controller, memento.get(), QRect(
+			0, mainSectionTop, width(), height() - mainSectionTop))
 		: memento->createWidget(
 			this,
 			_controller,
@@ -2215,14 +2349,27 @@ void MainWidget::showNewSection(
 		&& !newThirdSection
 		&& (_mainSection != nullptr);
 
-	auto animatedShow = animatesNewSection(
-		params,
-		(newThirdSection != nullptr));
-	auto animationParams = animatedShow
-		? (newThirdSection
+	auto animationParams = Window::SectionSlideParams();
+	if (newMainSection
+		&& isPrimary()
+		&& !isOneColumn()
+		&& IsFullWidthSection(newMainSection.data(), nullptr)
+		&& isVisible()
+		&& !_showAnimation
+		&& !Core::App().passcodeLocked()
+		&& params.animated == anim::type::normal
+		&& params.activation != anim::activation::background
+		&& !anim::Disabled()) {
+		animationParams.oldContentCache = Ui::GrabWidget(this, QRect(
+			0,
+			mainSectionTop,
+			width(),
+			height() - mainSectionTop));
+	} else if (animatesNewSection(params, newThirdSection != nullptr)) {
+		animationParams = newThirdSection
 			? prepareThirdSectionAnimation(newThirdSection)
-			: prepareMainSectionAnimation(newMainSection, fromBottom))
-		: Window::SectionSlideParams();
+			: prepareMainSectionAnimation(newMainSection, fromBottom);
+	}
 
 	setFocus(); // otherwise dialogs widget could be focused.
 
@@ -2230,10 +2377,13 @@ void MainWidget::showNewSection(
 		// This may modify the current section, for example remove its contents.
 		if (!saveSectionInStack(params, newMainSection)) {
 			saveInStack = false;
-			animatedShow = false;
 			animationParams = Window::SectionSlideParams();
 		}
 	}
+	const auto openingChat = newMainSection
+		&& _fluidaPage.current() != Ayu::Fluida::Page::None
+		&& newMainSection->activeChat().key
+		&& params.activation != anim::activation::background;
 	auto &settingSection = newThirdSection
 		? _thirdSection
 		: _mainSection;
@@ -2258,6 +2408,8 @@ void MainWidget::showNewSection(
 
 		if (const auto entry = _mainSection->activeChat(); entry.key) {
 			_controller->setActiveChatEntry(entry);
+		} else if (page != Ayu::Fluida::Page::None) {
+			_controller->setActiveChatEntry(Dialogs::Key());
 		}
 		updateMainSectionShown();
 
@@ -2284,6 +2436,23 @@ void MainWidget::showNewSection(
 		settingSection->showAnimated(direction, animationParams);
 	} else {
 		settingSection->showFast();
+		if (!third && dynamic_cast<HistoryView::ChatWidget*>(settingSection.data())) {
+			revealFluidaChat(settingSection.data(), params);
+		}
+	}
+	if (openingChat && _dialogs) {
+		const auto chat = settingSection.data();
+		crl::on_main(chat, [=] {
+			if (chat != _mainSection.data() || _controller->isLayerShown()) {
+				return;
+			}
+			_dialogs->updateHasFocus(chat);
+			if (chat->animatingShow()) {
+				chat->setFocus();
+			} else {
+				chat->setInnerFocus();
+			}
+		});
 	}
 
 	floatPlayerCheckVisibility();
@@ -2833,6 +3002,7 @@ void MainWidget::resizeEvent(QResizeEvent *e) {
 }
 
 void MainWidget::updateMainSectionShown() {
+	_fluidaPage = Ayu::Fluida::PageFor(_mainSection.data());
 	_controller->setMainSectionShown(_mainSection || _history->peer());
 }
 
@@ -3193,6 +3363,12 @@ void MainWidget::updateThirdColumnToCurrentChat(
 			destroyThirdSection();
 		}
 	};
+	if (key
+		&& isPrimary()
+		&& IsFullWidthSection(_mainSection.data(), _history->peer())) {
+		saveOldThirdSection();
+		return;
+	}
 	auto &columns = _controller->columns();
 	auto params = Window::SectionShow(
 		Window::SectionShow::Way::ClearStack,
@@ -3342,6 +3518,10 @@ void MainWidget::handleAdaptiveLayoutUpdate() {
 void MainWidget::handleHistoryBack() {
 	if (_mainSection && _mainSection->showBackInternal()) {
 		return;
+	} else if (isPrimary()
+		&& IsFullWidthSection(_mainSection.data(), _history->peer())) {
+		_controller->showBackFromStack();
+		return;
 	} else if (_firstSection) {
 		_controller->showBackFromStack();
 		if (_firstSection && !_firstSection->isHidden()) {
@@ -3379,6 +3559,16 @@ void MainWidget::handleHistoryBack() {
 }
 
 void MainWidget::updateWindowAdaptiveLayout() {
+	if (_dialogs
+		&& isPrimary()
+		&& IsFullWidthSection(_mainSection.data(), _history->peer())) {
+		_a_dialogsWidth.stop();
+		_dialogsWidth = width();
+		_thirdColumnWidth = 0;
+		_controller->adaptive().setWindowLayout(
+			Window::Adaptive::WindowLayout::OneColumn);
+		return;
+	}
 	const auto nochat = !_controller->mainSectionShown();
 
 	auto layout = _controller->computeColumnLayout();

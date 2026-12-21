@@ -125,6 +125,8 @@ constexpr auto kPreloadedScreensCount = 4;
 constexpr auto kPreloadIfLessThanScreens = 2;
 constexpr auto kPreloadedScreensCountFull
 	= kPreloadedScreensCount + 1 + kPreloadedScreensCount;
+constexpr auto kUnloadHeavyPartsPages = 2;
+constexpr auto kUnloadHeavyPartsDelay = crl::time(200);
 constexpr auto kClearUserpicsAfter = 50;
 constexpr auto kScrollDateHideOnDayCrossingTimeout = crl::time(3000);
 constexpr auto kSendingLandingArmTimeout = crl::time(1000);
@@ -612,6 +614,7 @@ ListWidget::ListWidget(
 	_delegate))
 , _scrollDateCheck([this] { scrollDateCheck(); })
 , _applyUpdatedScrollState([this] { applyUpdatedScrollState(); })
+, _unloadHeavyPartsTimer([this] { unloadDistantViewParts(); })
 , _selectEnabled(_delegate->listAllowsMultiSelect())
 , _highlighter(
 	&_session->data(),
@@ -1857,7 +1860,29 @@ void ListWidget::applyUpdatedScrollState() {
 		&& isVisible()) {
 		checkActivation();
 	}
+	_unloadHeavyPartsTimer.callOnce(kUnloadHeavyPartsDelay);
 	checkMoveToOtherViewer();
+}
+
+void ListWidget::unloadDistantViewParts() {
+	const auto page = _visibleBottom - _visibleTop;
+	if (page <= 0 || _items.empty() || _resizePending || _scrollTopState.item) {
+		return;
+	}
+	const auto margin = kUnloadHeavyPartsPages * page;
+	const auto from = _visibleTop - margin;
+	const auto till = _visibleBottom + margin;
+	if (from <= 0 && till >= height()) {
+		return;
+	}
+	if (_scrollToAnimation.animating()
+		|| _sendingLanding.active
+		|| !_itemRevealAnimations.empty()
+		|| !collapseGaps().empty()) {
+		_unloadHeavyPartsTimer.callOnce(kUnloadHeavyPartsDelay);
+		return;
+	}
+	session().data().unloadHeavyViewParts(this, from, till);
 }
 
 bool ListWidget::atNewestEdge() const {
@@ -3269,10 +3294,9 @@ void ListWidget::startItemRevealAnimations() {
 					reveal ? reveal->height : nullptr,
 					&_itemRevealLift,
 					view->data());
-				animation.animation.start(
+				animation.start(
+					view,
 					[=] { revealItemsCallback(); },
-					0.,
-					1.,
 					reveal ? reveal->duration : st::itemRevealDuration,
 					reveal ? anim::linear : anim::easeOutQuint);
 				if (view->data()->out()) {
@@ -3301,8 +3325,11 @@ auto ListWidget::startMessageSendingAnimation(
 	auto changes = rpl::merge(
 		session().data().newItemAdded() | rpl::to_empty,
 		geometryValue() | rpl::to_empty);
+	const auto lookup = [=, weak = base::make_weak(this)] {
+		return weak ? weak->viewForItem(item) : nullptr;
+	};
 	const auto globalTopLeft = [=](bool live) -> std::optional<QPoint> {
-		const auto view = viewForItem(item);
+		const auto view = lookup();
 		if (!view) {
 			return std::nullopt;
 		}
@@ -3314,7 +3341,7 @@ auto ListWidget::startMessageSendingAnimation(
 		.globalTopLeft = globalTopLeft,
 		.changes = std::move(changes),
 		.revealChanges = _itemsRevealHeightChanges.events(),
-		.view = [=] { return viewForItem(item); },
+		.view = lookup,
 		.paintContext = [=] { return preparePaintContext({}); },
 	}, textFlightOnly);
 }
@@ -3683,7 +3710,12 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 			context.fullMessageSelected = selection.fullMessageSelected;
 			context.messageSelection = selection.messageSelection;
 			context.highlight = _highlighter.state(item);
-			view->draw(p, context);
+			if (const auto reveal = _itemRevealAnimations.find(view)
+				; reveal != end(_itemRevealAnimations)) {
+				reveal->second.draw(p, view, context);
+			} else {
+				view->draw(p, context);
+			}
 			if (view == keptToPaint) {
 				markKeptPainted();
 			}

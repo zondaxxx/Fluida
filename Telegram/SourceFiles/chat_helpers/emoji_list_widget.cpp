@@ -148,7 +148,6 @@ private:
 struct EmojiListWidget::CustomEmojiInstance {
 	std::unique_ptr<Ui::Text::CustomEmoji> emoji;
 	uint64 setId = 0;
-	bool recentOnly = false;
 };
 
 struct EmojiListWidget::RecentOne {
@@ -879,12 +878,12 @@ void EmojiListWidget::appendPremiumSearchResults() {
 			_searchResults.push_back(recent);
 		}
 	}
-	for (const auto &set : _custom) {
-		for (const auto &one : set.list) {
+	for (auto &set : _custom) {
+		for (auto &one : set.list) {
 			const auto id = one.document->id;
 			if (checkCustom(one.emoji, id)) {
 				_searchResults.push_back({
-					.custom = one.custom,
+					.custom = ensureCustomEmoji(one, set.id),
 					.id = { RecentEmojiDocument{ .id = id, .test = test } },
 				});
 			}
@@ -1250,11 +1249,6 @@ bool EmojiListWidget::addSearchShortcut(not_null<Data::StickersSet*> set) {
 	for (const auto document : documents) {
 		if (const auto sticker = document->sticker()) {
 			list.push_back({
-				.custom = resolveCustomEmoji(
-					EmojiStatusId{ document->id },
-					document,
-					set->id,
-					true),
 				.document = document,
 				.emoji = Ui::Emoji::Find(sticker->alt),
 			});
@@ -1287,13 +1281,7 @@ std::vector<EmojiListWidget::CustomOne> EmojiListWidget::collectSearchSet(
 	result.reserve(documents.size());
 	for (const auto document : documents) {
 		if (const auto sticker = document->sticker()) {
-			const auto statusId = EmojiStatusId{ document->id };
 			result.push_back({
-				.custom = resolveCustomEmoji(
-					statusId,
-					document,
-					set->id,
-					true),
 				.document = document,
 				.emoji = Ui::Emoji::Find(sticker->alt),
 			});
@@ -1665,32 +1653,27 @@ void EmojiListWidget::unloadAllCustom() {
 void EmojiListWidget::unloadCustomIn(const SectionInfo &info) {
 	if (!info.section && _recentPainted) {
 		_recentPainted = false;
-		for (const auto &single : _recent) {
+		const auto &list = _searchMode ? _searchResults : _recent;
+		for (const auto &single : list) {
 			if (const auto custom = single.custom) {
 				custom->unload();
 			}
 		}
 		return;
-	} else if (_searchMode && info.section > 0) {
-		auto &custom = searchSetBySection(info.section);
-		if (!custom.painted) {
-			return;
-		}
-		custom.painted = false;
-		for (const auto &single : custom.list) {
-			single.custom->unload();
-		}
-		return;
-	} else if (info.section < _staticCount) {
+	} else if (_searchMode ? !info.section : info.section < _staticCount) {
 		return;
 	}
-	auto &custom = _custom[info.section - _staticCount];
+	auto &custom = _searchMode
+		? searchSetBySection(info.section)
+		: _custom[info.section - _staticCount];
 	if (!custom.painted) {
 		return;
 	}
 	custom.painted = false;
 	for (const auto &single : custom.list) {
-		single.custom->unload();
+		if (single.custom) {
+			single.custom->unload();
+		}
 	}
 }
 
@@ -2749,12 +2732,12 @@ void EmojiListWidget::drawCustom(
 		int index) {
 	auto &custom = _custom[set];
 	custom.painted = true;
-	const auto &entry = custom.list[index];
+	const auto emoji = ensureCustomEmoji(custom.list[index], custom.id);
 	_emojiPaintContext->scale = context.progress;
 	_emojiPaintContext->position = position
 		+ _innerPosition
 		+ _customPosition;
-	entry.custom->paint(p, *_emojiPaintContext);
+	emoji->paint(p, *_emojiPaintContext);
 }
 
 void EmojiListWidget::drawSearchSetCustom(
@@ -2765,12 +2748,12 @@ void EmojiListWidget::drawSearchSetCustom(
 		int index) {
 	auto &custom = searchSetBySection(section);
 	custom.painted = true;
-	const auto &entry = custom.list[index];
+	const auto emoji = ensureCustomEmoji(custom.list[index], custom.id, true);
 	_emojiPaintContext->scale = context.progress;
 	_emojiPaintContext->position = position
 		+ _innerPosition
 		+ _customPosition;
-	entry.custom->paint(p, *_emojiPaintContext);
+	emoji->paint(p, *_emojiPaintContext);
 }
 
 bool EmojiListWidget::checkPickerHide() {
@@ -3536,6 +3519,9 @@ void EmojiListWidget::processHideFinished() {
 
 void EmojiListWidget::processPanelHideFinished() {
 	unloadAllCustom();
+	for (const auto &[id, instance] : _customEmoji) {
+		instance.emoji->unload();
+	}
 	if (_localSetsManager->clearInstalledLocally()) {
 		refreshCustom();
 	}
@@ -3659,7 +3645,6 @@ void EmojiListWidget::refreshCustom() {
 				continue;
 			} else if (const auto sticker = document->sticker()) {
 				set.push_back({
-					.custom = resolveCustomEmoji(id, document, setId),
 					.document = document,
 					.emoji = Ui::Emoji::Find(sticker->alt),
 				});
@@ -3720,7 +3705,7 @@ Fn<void()> EmojiListWidget::repaintCallback(
 		uint64 setId) {
 	return [=] {
 		const auto i = _customEmoji.find(id);
-		repaintCustom((i != end(_customEmoji) && !i->second.recentOnly)
+		repaintCustom((i != end(_customEmoji))
 			? i->second.setId
 			: setId);
 		if (_recentCustomIds.contains(documentId)) {
@@ -3732,6 +3717,20 @@ Fn<void()> EmojiListWidget::repaintCallback(
 	};
 }
 
+not_null<Ui::Text::CustomEmoji*> EmojiListWidget::ensureCustomEmoji(
+		CustomOne &entry,
+		uint64 setId,
+		bool search) {
+	if (!entry.custom) {
+		entry.custom = resolveCustomEmoji(
+			EmojiStatusId{ entry.document->id },
+			entry.document,
+			setId,
+			search);
+	}
+	return entry.custom;
+}
+
 not_null<Ui::Text::CustomEmoji*> EmojiListWidget::resolveCustomEmoji(
 		EmojiStatusId id,
 		not_null<DocumentData*> document,
@@ -3739,12 +3738,11 @@ not_null<Ui::Text::CustomEmoji*> EmojiListWidget::resolveCustomEmoji(
 		bool search) {
 	const auto documentId = document->id;
 	const auto i = _customEmoji.find(id);
-	const auto recentOnly = (i != end(_customEmoji)) && i->second.recentOnly;
-	if (i != end(_customEmoji) && !recentOnly) {
+	if (i != end(_customEmoji)) {
 		// Search results reuse instances of normal sections, but they
 		// must not retarget the stored section id: it outlives the search
 		// and the search repaints are covered by _searchCustomIds checks.
-		if (!search) {
+		if (!search || i->second.setId == RecentEmojiSectionSetId()) {
 			i->second.setId = setId;
 		}
 		return i->second.emoji.get();
@@ -3753,19 +3751,6 @@ not_null<Ui::Text::CustomEmoji*> EmojiListWidget::resolveCustomEmoji(
 		Data::EmojiStatusCustomId(id),
 		repaintCallback(id, documentId, setId),
 		Data::CustomEmojiManager::SizeTag::Large);
-	if (recentOnly) {
-		for (auto &recent : _recent) {
-			if (recent.custom && recent.custom == i->second.emoji.get()) {
-				recent.custom = instance.get();
-			}
-		}
-		i->second.emoji = std::move(instance);
-		if (!search) {
-			i->second.setId = setId;
-		}
-		i->second.recentOnly = false;
-		return i->second.emoji.get();
-	}
 	return _customEmoji.emplace(
 		id,
 		CustomEmojiInstance{ .emoji = std::move(instance), .setId = setId }
@@ -3822,7 +3807,6 @@ not_null<Ui::Text::CustomEmoji*> EmojiListWidget::resolveCustomRecent(
 		CustomEmojiInstance{
 			.emoji = std::move(custom),
 			.setId = RecentEmojiSectionSetId(),
-			.recentOnly = true,
 		}
 	).first->second.emoji.get();
 }

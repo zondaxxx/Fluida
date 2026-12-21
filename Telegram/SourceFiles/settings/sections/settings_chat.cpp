@@ -85,6 +85,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/message_shot/message_shot.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/settings/settings_chats.h"
 #include "window/themes/window_theme_preview.h"
 
 
@@ -1232,6 +1234,13 @@ void BuildSupportSection(SectionBuilder &builder) {
 }
 
 void BuildChatSectionContent(SectionBuilder &builder) {
+	if (Ayu::Fluida::Enabled()) {
+		builder.addSectionButton({
+			.title = tr::lng_settings_messages(),
+			.targetSection = AyuChats::Id(),
+			.icon = { &st::menuIconChats },
+		});
+	}
 	BuildThemeOptionsSection(builder);
 	BuildThemeSettingsSection(builder);
 	BuildCloudThemesSection(builder);
@@ -1298,6 +1307,12 @@ void Chat::setupContent() {
 }
 
 } // namespace
+
+void ChooseChatBackgroundFromFile(
+		not_null<Window::SessionController*> controller,
+		not_null<QWidget*> parent) {
+	ChooseFromFile(controller, parent);
+}
 
 void PaintRoundColorButton(
 		QPainter &p,

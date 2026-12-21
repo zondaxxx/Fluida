@@ -55,6 +55,8 @@ enum class Wrap {
 	Side,
 	Search,
 	StoryAlbumEdit,
+	SettingsMenu,
+	SettingsDetails,
 };
 
 struct SelectedItem {

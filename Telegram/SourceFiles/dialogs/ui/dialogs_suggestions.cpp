@@ -89,6 +89,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/liquid_glass.h"
 
 
 namespace Dialogs {
@@ -101,6 +102,14 @@ constexpr auto kProbablyMaxApps = 100;
 constexpr auto kSearchQueryDelay = crl::time(900);
 constexpr auto kSearchPerPage = 50;
 constexpr auto kQueryPreviewLimit = 32;
+
+void SetupSearchDivider(not_null<Ui::RpWidget*> widget) {
+	widget->paintRequest() | rpl::on_next([=](QRect clip) {
+		QPainter(widget).fillRect(clip, Ayu::LiquidGlassActive(widget)
+			? Ayu::GlassTint(st::searchedBarBg->c, 130)
+			: st::searchedBarBg->c);
+	}, widget->lifetime());
+}
 
 [[nodiscard]] bool MatchesSearchWords(
 		not_null<PeerData*> peer,
@@ -933,9 +942,7 @@ void Suggestions::ObjectListController::setupPlainDivider(
 		label->resizeToWidth(size.width() - x * 2);
 		label->moveToLeft(x, y, size.width());
 	}, raw->lifetime());
-	raw->paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(raw).fillRect(clip, st::searchedBarBg);
-	}, raw->lifetime());
+	SetupSearchDivider(raw);
 
 	delegate()->peerListSetAboveWidget(std::move(result));
 }
@@ -1001,9 +1008,7 @@ void Suggestions::ObjectListController::setupExpandDivider(
 		label->moveToLeft(x, y, size.width());
 	}, raw->lifetime());
 
-	raw->paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(raw).fillRect(clip, st::searchedBarBg);
-	}, raw->lifetime());
+	SetupSearchDivider(raw);
 
 	delegate()->peerListSetAboveWidget(std::move(result));
 }
@@ -1122,9 +1127,7 @@ void RecentsController::setupDivider() {
 		label->resizeToWidth(size.width() - x - width);
 		label->moveToLeft(x, y, size.width());
 	}, raw->lifetime());
-	raw->paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(raw).fillRect(clip, st::searchedBarBg);
-	}, raw->lifetime());
+	SetupSearchDivider(raw);
 
 	delegate()->peerListSetAboveWidget(std::move(result));
 }
@@ -3242,11 +3245,16 @@ std::vector<Suggestions::Key> Suggestions::TabKeysFor(
 
 void Suggestions::paintEvent(QPaintEvent *e) {
 	const auto opacity = shownOpacity();
-	auto color = st::windowBg->c;
-	color.setAlphaF(color.alphaF() * opacity);
-
 	auto p = QPainter(this);
-	p.fillRect(e->rect(), color);
+	if (opacity == 1. && Ayu::LiquidGlassActive(this)) {
+		p.setCompositionMode(QPainter::CompositionMode_Source);
+		p.fillRect(e->rect(), Ayu::GlassTint(st::windowBg->c, 88));
+		p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+	} else {
+		auto color = st::windowBg->c;
+		color.setAlphaF(color.alphaF() * opacity);
+		p.fillRect(e->rect(), color);
+	}
 	if (!_cache.isNull()) {
 		if (!_dirtyChatRows.isEmpty()) {
 			const auto dirty = std::exchange(

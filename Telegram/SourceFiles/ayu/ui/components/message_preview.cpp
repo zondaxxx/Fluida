@@ -83,17 +83,17 @@ MessagePreview::MessagePreview(
 		history,
 		history->session().userPeerId(),
 		FullMsgId(),
-		u"Update wehn?"_q);
+		u"Update when?"_q);
 
-	const auto ayugramUser = HistoryView::GenerateUser(
+	const auto previewUser = HistoryView::GenerateUser(
 		history,
-		u"AyuGram Releases"_q);
+		u"Fluida"_q);
 	const auto messageItem = history->addNewLocalMessage({
 		.id = history->nextNonHistoryEntryId(),
 		.flags = (MessageFlag::FakeHistoryItem
 			| MessageFlag::HasFromId
 			| MessageFlag::HasReplyInfo),
-		.from = ayugramUser,
+		.from = previewUser,
 		.replyTo = FullReplyTo{
 			.messageId = _state->reply->data()->fullId(),
 		},

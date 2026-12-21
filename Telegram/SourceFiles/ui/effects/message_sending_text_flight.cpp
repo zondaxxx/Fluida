@@ -33,10 +33,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QTextEdit>
 
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+
+
 namespace Ui {
 namespace {
 
 constexpr auto kDuration = crl::time(280);
+constexpr auto kFluidaDuration = crl::time(570);
+constexpr auto kFluidaSlide = crl::time(470);
 constexpr auto kSlideDuration = crl::time(160);
 constexpr auto kFadeDuration = crl::time(110);
 constexpr auto kGiveUpTimeout = crl::time(1000);
@@ -152,20 +158,28 @@ void ApplyTopFade(QImage &image, not_null<InputField*> field) {
 	return capturedAt + kGiveUpTimeout * anim::SlowMultiplier();
 }
 
-[[nodiscard]] crl::time StartDeadline(crl::time capturedAt) {
-	return GiveUpDeadline(capturedAt) - kDuration * anim::SlowMultiplier();
+[[nodiscard]] crl::time FlightDuration() {
+	return Ayu::Fluida::Enabled() ? kFluidaDuration : kDuration;
 }
 
-[[nodiscard]] float64 RiseProgress(float64 progress) {
-	return Premium::CubicBezier(0.25, 0.1, 0.25, 1., progress);
+[[nodiscard]] crl::time StartDeadline(crl::time capturedAt) {
+	return GiveUpDeadline(capturedAt)
+		- FlightDuration() * anim::SlowMultiplier();
+}
+
+[[nodiscard]] float64 RiseProgress(crl::time duration, float64 progress) {
+	return (duration == kFluidaDuration)
+		? MessageSendingReveal::Rise(progress)
+		: Premium::CubicBezier(0.25, 0.1, 0.25, 1., progress);
 }
 
 [[nodiscard]] int RevealHeight(
 		int height,
 		int lift,
 		int lead,
+		crl::time duration,
 		float64 progress) {
-	const auto rise = RiseProgress(progress);
+	const auto rise = RiseProgress(duration, progress);
 	if (lift <= 0) {
 		return anim::interpolate(height, 0, rise);
 	}
@@ -174,7 +188,7 @@ void ApplyTopFade(QImage &image, not_null<InputField*> field) {
 	// to keep the message above clear of the flying box.
 	const auto start = height - lift;
 	const auto follow = std::clamp(lead, 0, std::max(start, 0));
-	const auto fade = std::min(progress * kDuration / kFadeDuration, 1.);
+	const auto fade = std::min(progress * duration / kFadeDuration, 1.);
 	return anim::interpolate(start - follow, 0, rise)
 		+ anim::interpolate(follow, 0, fade);
 }
@@ -492,6 +506,7 @@ void PaintResized(
 -> std::optional<MessageSendingAnimationFrom::FieldText> {
 	const auto edit = field->rawTextEdit();
 	if (anim::Disabled()
+		|| (Ayu::Fluida::Enabled() && PowerSaving::On(PowerSaving::kAnimations))
 		|| PowerSaving::On(PowerSaving::Flag::kChatEffects)
 		|| field->empty()
 		|| !edit->isVisible()
@@ -554,26 +569,33 @@ std::optional<MessageSendingAnimationFrom> PrepareTextSending(
 	};
 }
 
-base::unique_qptr<RpWidget> ShowSendingFieldText(
+base::unique_qptr<RpWidget> ShowSendingPreview(
 		not_null<RpWidget*> parent,
-		const MessageSendingAnimationFrom::FieldText &source) {
+		QRect globalGeometry,
+		const QImage &frame) {
 	auto result = base::make_unique_q<RpWidget>(parent);
 	const auto raw = result.get();
 	raw->setAttribute(Qt::WA_TransparentForMouseEvents);
-	raw->setGeometry(QRect(
-		parent->mapFromGlobal(source.globalGeometry.topLeft()),
-		source.globalGeometry.size()));
-	raw->paintRequest() | rpl::on_next([=, frame = source.frame] {
+	raw->setGeometry(parent->mapFromGlobal(globalGeometry));
+	raw->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(raw);
-		p.drawImage(0, 0, frame);
+		p.drawImage(raw->rect(), frame);
 	}, raw->lifetime());
+	raw->show();
+	raw->raise();
+	return result;
+}
+
+base::unique_qptr<RpWidget> ShowSendingFieldText(
+		not_null<RpWidget*> parent,
+		const MessageSendingAnimationFrom::FieldText &source) {
+	auto result = ShowSendingPreview(parent, source.globalGeometry, source.frame);
+	const auto raw = result.get();
 	const auto giveUp = raw->lifetime().make_state<base::Timer>([=] {
 		raw->hide();
 	});
 	const auto left = StartDeadline(source.capturedAt) - crl::now();
 	giveUp->callOnce(std::max(left, crl::time()), Qt::PreciseTimer);
-	raw->show();
-	raw->raise();
 	return result;
 }
 
@@ -669,6 +691,7 @@ MessageSendingTextFlight::MessageSendingTextFlight(
 	.united(prepared.morph ? prepared.morph->from : QRect()))
 , _viewSize(prepared.viewSize)
 , _morph(std::move(prepared.morph))
+, _duration(FlightDuration())
 , _start(parent->mapFromGlobal(prepared.source.globalGeometry.topLeft())
 	- _sourceRect.topLeft())
 , _position(_start)
@@ -694,15 +717,18 @@ MessageSendingTextFlight::MessageSendingTextFlight(
 		crl::time()));
 	_animation.start([=](float64 value) {
 		tick(value);
-	}, 0., 1., kDuration);
+	}, 0., 1., _duration);
 }
 
 MessageSendingReveal MessageSendingTextFlight::reveal() const {
 	const auto lead = _morph ? (_morph->from.y() - _morph->bubble.y()) : 0;
 	return {
-		.duration = kDuration,
-		.height = [=](int height, int lift, float64 progress) {
-			return RevealHeight(height, lift, lead, progress);
+		.duration = _duration,
+		.height = [=, duration = _duration](
+				int height,
+				int lift,
+				float64 progress) {
+			return RevealHeight(height, lift, lead, duration, progress);
 		},
 	};
 }
@@ -712,6 +738,10 @@ rpl::producer<> MessageSendingTextFlight::destroyRequests() const {
 }
 
 void MessageSendingTextFlight::tick(float64 progress) {
+	if (!_toInfo.view()) {
+		finish();
+		return;
+	}
 	const auto context = _toInfo.paintContext();
 
 	// Not in target emissions: a scroll moves the list before its visible top.
@@ -732,13 +762,26 @@ void MessageSendingTextFlight::refresh() {
 	if (!_residual) {
 		_residual = _start - target;
 	}
-	const auto elapsed = _progress * kDuration;
-	const auto slide = std::min(elapsed / kSlideDuration, 1.);
-	const auto x = 1. - anim::easeOutQuint(1., slide);
-	const auto y = 1. - RiseProgress(_progress);
+	const auto elapsed = _progress * _duration;
+	if (elapsed >= kFadeDuration && !_source.isNull()) {
+		_source = QImage();
+		if (_morph) {
+			_morph->text = QImage();
+		}
+	}
+	const auto fluida = (_duration == kFluidaDuration);
+	const auto slide = fluida
+		? MessageSendingReveal::Slide(std::min(elapsed / kFluidaSlide, 1.))
+		: anim::easeOutQuint(1., std::min(elapsed / kSlideDuration, 1.));
+	const auto rise = RiseProgress(_duration, _progress);
+	const auto arc = fluida
+		? std::sin(M_PI * slide) * std::min(
+			st::messageTextStyle.font->height,
+			std::abs(_residual->x()) / 4)
+		: 0.;
 	_position = target + QPoint(
-		int(base::SafeRound(_residual->x() * x)),
-		int(base::SafeRound(_residual->y() * y)));
+		int(base::SafeRound(_residual->x() * (1. - slide))),
+		int(base::SafeRound(_residual->y() * (1. - rise) - arc)));
 	setGeometry(QRect(_position + _bounds.topLeft(), _bounds.size()));
 	update();
 	if (_progress == 1. && target == *_target) {
@@ -798,9 +841,12 @@ ChatPaintContext MessageSendingTextFlight::prepareContext(
 
 void MessageSendingTextFlight::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
+	if (_target && _duration == kFluidaDuration) {
+		p.setClipRect(_target->x() - x(), 0, _viewSize.width(), height());
+	}
 	p.translate(-_bounds.topLeft());
 
-	const auto elapsed = _progress * kDuration;
+	const auto elapsed = _progress * _duration;
 	const auto mix = std::min(elapsed / kFadeDuration, 1.);
 	const auto view = (mix > 0.) ? _toInfo.view() : nullptr;
 	if (!view || !_target) {
@@ -854,7 +900,7 @@ void MessageSendingTextFlight::paintMorph(
 		box);
 	p.setOpacity(1.);
 	const auto text = _sourceRect.united(_textRect);
-	p.setClipRect(box);
+	p.setClipRect(box, Qt::IntersectClip);
 	p.drawImage(text.topLeft(), MixText(
 		_source,
 		_sourceRect.topLeft() - text.topLeft(),

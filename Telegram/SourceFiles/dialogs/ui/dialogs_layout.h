@@ -77,6 +77,7 @@ struct PaintContext {
 	bool narrow = false;
 	bool displayUnreadInfo = false;
 	bool insideCommunity = false;
+	bool glass = false;
 };
 
 extern const char kOptionDialogsMuteIcon[];
@@ -109,6 +110,11 @@ public:
 };
 
 [[nodiscard]] int CollapsedRowTextBaseline();
+
+void PaintRowBackground(
+	QPainter &p,
+	QRect rect,
+	const PaintContext &context);
 
 void PaintCollapsedRow(
 	Painter &p,

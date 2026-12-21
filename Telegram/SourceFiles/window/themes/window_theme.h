@@ -83,9 +83,12 @@ struct Preview {
 bool Apply(
 	const QString &filepath,
 	const Data::CloudTheme &cloud = Data::CloudTheme());
-bool Apply(std::unique_ptr<Preview> preview);
+bool Apply(
+	std::unique_ptr<Preview> preview,
+	bool restoreCustomBackground = false);
 void ApplyDefaultWithPath(const QString &themePath);
 bool ApplyEditedPalette(const QByteArray &content);
+[[nodiscard]] bool AreTestingTheme();
 void KeepApplied();
 void KeepFromEditor(
 	const QByteArray &originalContent,
@@ -187,7 +190,7 @@ public:
 	void clearEditingTheme(ClearEditing clear = ClearEditing::Temporary);
 	void reset();
 
-	void setTestingTheme(Instance &&theme);
+	void setTestingTheme(Instance &&theme, bool restoreCustomBackground);
 	void saveAdjustableColors();
 	void setTestingDefaultTheme();
 	void revert();

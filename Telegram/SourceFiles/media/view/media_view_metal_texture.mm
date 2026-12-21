@@ -16,6 +16,55 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Media::View {
 
+void DiscardIdleMetalFrame(
+		not_null<QRhi*> rhi,
+		not_null<QRhiRenderTarget*> target,
+		Fn<bool()> stillIdle) {
+	if (rhi->backend() != QRhi::Metal
+		|| rhi->isRecordingFrame()
+		|| rhi->isDeviceLost()
+		|| target->resourceType() != QRhiResource::TextureRenderTarget) {
+		return;
+	}
+	const auto handles = static_cast<const QRhiMetalNativeHandles*>(
+		rhi->nativeHandles());
+	if (!handles || !handles->cmdQueue) {
+		return;
+	}
+	const auto desc = static_cast<QRhiTextureRenderTarget*>(
+		target.get())->description();
+	const auto color = (desc.colorAttachmentCount() == 1)
+		? desc.colorAttachmentAt(0)->texture()
+		: nullptr;
+	if (!color) {
+		return;
+	}
+	const auto texture = (__bridge id<MTLTexture>)reinterpret_cast<void*>(
+		color->nativeTexture().object);
+	const auto queue = static_cast<id<MTLCommandQueue>>(handles->cmdQueue);
+	const auto marker = [queue commandBuffer];
+	[marker addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+		if (buffer.status != MTLCommandBufferStatusCompleted) {
+			return;
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			if (!stillIdle() || rhi->isRecordingFrame() || rhi->isDeviceLost()) {
+				return;
+			}
+			if (texture.storageMode == MTLStorageModePrivate
+				&& !texture.heap
+				&& !texture.iosurface
+				&& !texture.parentTexture) {
+				[texture setPurgeableState:MTLPurgeableStateEmpty];
+				[texture setPurgeableState:MTLPurgeableStateNonVolatile];
+			}
+			// Metal defers texture deletion until another frame or finish().
+			rhi->finish();
+		});
+	}];
+	[marker commit];
+}
+
 struct MetalTextureCache::Private {
 	CVMetalTextureCacheRef cache = nullptr;
 	CVMetalTextureRef yTextureRef = nullptr;

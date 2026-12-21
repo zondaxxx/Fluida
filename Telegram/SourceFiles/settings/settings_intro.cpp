@@ -27,6 +27,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 
+// AyuGram includes
+#include "ayu/ui/settings/fluida_picker.h"
+
+
 namespace Settings {
 namespace {
 
@@ -66,6 +70,13 @@ object_ptr<Ui::RpWidget> CreateIntroSettings(
 	Ui::AddSkip(result);
 	SetupLanguageButton(window, result);
 	SetupConnectionType(window, &window->account(), result);
+	Ui::AddSkip(result);
+	Ui::AddDivider(result);
+	Ui::AddSkip(result);
+	Ui::AddSubsectionTitle(result, rpl::single(u"Fluida"_q));
+	auto picker = object_ptr<Ui::RpWidget>(result);
+	SetupFluidaPicker(picker.data(), window);
+	result->add(std::move(picker), st::settingsButtonNoIcon.padding);
 	Ui::AddSkip(result);
 	if (HasUpdate()) {
 		Ui::AddDivider(result);

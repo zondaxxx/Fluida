@@ -32,6 +32,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "ui/effects/slide_animation.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/fade_wrap.h"
 #include "ui/ui_utility.h"
@@ -42,11 +43,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/ayu_logo.h"
+#include "ayu/ui/liquid_glass.h"
 
 
 namespace Intro {
 namespace details {
 namespace {
+
+[[nodiscard]] QRect SlideArea(QSize size) {
+	const auto w = std::min(st::introMonoScanWidth, size.width());
+	const auto h = std::min(st::introStepHeightFull, size.height());
+	return QRect((size.width() - w) / 2, (size.height() - h) / 2, w, h);
+}
 
 void PrepareSupportMode(not_null<Main::Session*> session) {
 	using ::Data::AutoDownload::Full;
@@ -82,6 +90,7 @@ Step::Step(
 		_hasCover
 			? st::introCoverDescription
 			: st::introDescription)) {
+	setProperty("fluidaWindowDrag", true);
 	hide();
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
@@ -128,6 +137,37 @@ MTP::Sender &Step::api() const {
 
 void Step::apiClear() {
 	_api.reset();
+}
+
+Ui::LinkButton *Step::createLoginLink(const QString &text, int top) {
+	const auto supported = Ayu::SupportsWindowGlass();
+	const auto &style = supported
+		? st::introGlassLoginLink
+		: st::defaultLinkButton;
+	const auto link = Ui::CreateChild<Ui::LinkButton>(this, text, style);
+	if (supported) {
+		top -= style.padding.top();
+		link->paintOn([=](QPainter &p) {
+			if (Ayu::LiquidGlassActive(link)) {
+				const auto color = link->isDown()
+					? st::lightButtonBgRipple
+					: link->isOver()
+					? st::lightButtonBgOver
+					: st::lightButtonBg;
+				Ayu::PaintGlassSelection(
+					p,
+					link->rect(),
+					Ayu::GlassTint(color->c, 175));
+			}
+		});
+	}
+	rpl::combine(
+		sizeValue(),
+		link->widthValue()
+	) | rpl::on_next([=](QSize size, int width) {
+		link->moveToLeft((size.width() - width) / 2, contentTop() + top);
+	}, link->lifetime());
+	return link;
 }
 
 rpl::producer<QString> Step::nextButtonText() const {
@@ -244,6 +284,7 @@ void Step::createSession(
 	settings->setDialogsFiltersEnabled(hasFilters);
 
 	const auto account = _account;
+	getData()->creatingSession = true;
 	account->createSession(user, std::move(settings));
 
 	// "this" is already deleted here by creating the main widget.
@@ -317,7 +358,8 @@ void Step::showFinished() {
 
 bool Step::paintAnimated(QPainter &p, QRect clip) {
 	if (_slideAnimation) {
-		_slideAnimation->paintFrame(p, (width() - st::introStepWidth) / 2, contentTop(), width());
+		const auto area = SlideArea(size());
+		_slideAnimation->paintFrame(p, area.x(), area.y(), width());
 		if (!_slideAnimation->animating()) {
 			showFinished();
 			return false;
@@ -568,11 +610,7 @@ QPixmap Step::prepareContentSnapshot() {
 }
 
 QPixmap Step::prepareSlideAnimation() {
-	auto grabLeft = (width() - st::introStepWidth) / 2;
-	auto grabTop = contentTop();
-	return Ui::GrabWidget(
-		this,
-		QRect(grabLeft, grabTop, st::introStepWidth, st::introStepHeight));
+	return Ui::GrabWidget(this, SlideArea(size()));
 }
 
 void Step::showAnimated(Animate animate) {
@@ -583,7 +621,10 @@ void Step::showAnimated(Animate animate) {
 		auto slideLeft = (animate == Animate::Back);
 		_slideAnimation->start(
 			slideLeft,
-			[=] { update(0, contentTop(), width(), st::introStepHeight); },
+			[=] {
+				const auto area = SlideArea(size());
+				update(0, area.y(), width(), area.height());
+			},
 			st::introSlideDuration);
 	} else {
 		_a_show.start([this] { update(); }, 0., 1., st::introCoverDuration);

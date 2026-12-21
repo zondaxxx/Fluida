@@ -345,7 +345,7 @@ std::optional<QColor> OverlayWidget::RendererGL::clearColor() {
 	} else if (_owner->_fullScreenVideo) {
 		return st::mediaviewVideoBg->c;
 	} else {
-		return st::mediaviewBg->c;
+		return _owner->backdropColor();
 	}
 }
 
@@ -579,7 +579,7 @@ void OverlayWidget::RendererGL::paintTransformedStaticContent(
 
 	toggleBlending((geometry.roundRadius > 0.)
 		|| (semiTransparent && !fillTransparentBackground));
-	const auto textureRect = _owner->_stories
+	const auto textureRect = (_owner->_stories || _owner->_photoAnimation.animating())
 		? StoryCropTextureRect(QSizeF(image.size()), geometry.rect.size())
 		: QRectF(0., 0., 1., 1.);
 	paintTransformedContent(

@@ -96,6 +96,9 @@ class HistoryInner;
 class HistoryMainElementDelegate;
 class HistoryMainElementDelegateMixin {
 public:
+	[[nodiscard]] HistoryInner *current() const {
+		return _widget;
+	}
 	void setCurrent(HistoryInner *widget) {
 		_widget = widget;
 	}
@@ -272,6 +275,9 @@ public:
 	[[nodiscard]] int itemTop(const HistoryItem *item) const;
 	[[nodiscard]] int itemTop(const Element *view) const;
 	[[nodiscard]] Element *viewByItem(const HistoryItem *item) const;
+	[[nodiscard]] int swipeTranslationFor(int64 id) const {
+		return _gestureHorizontal.visualTranslationFor(id);
+	}
 	bool scrollToElementLocalY(
 		not_null<const Element*> view,
 		int localTop);

@@ -14,6 +14,10 @@ class Controller;
 class SessionController;
 } // namespace Window
 
+namespace Ui {
+class UserpicButton;
+} // namespace Ui
+
 namespace Settings {
 
 class AyuMain : public Section<AyuMain> {
@@ -28,5 +32,9 @@ private:
 };
 
 [[nodiscard]] Type AyuMainId();
+[[nodiscard]] not_null<Ui::UserpicButton*> AddFluidaAccounts(
+	not_null<Ui::VerticalLayout*> parent,
+	not_null<Window::SessionController*> controller);
+[[nodiscard]] SectionSearchRow CreateFluidaSearchRow(not_null<QWidget*> parent);
 
 } // namespace Settings

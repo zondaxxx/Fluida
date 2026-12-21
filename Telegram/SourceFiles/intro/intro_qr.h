@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 class LinkButton;
+class RoundButton;
 } // namespace Ui
 
 namespace Intro {
@@ -36,9 +37,10 @@ public:
 	rpl::producer<QString> nextButtonText() const override;
 
 	bool hasBack() const override;
+	[[nodiscard]] QPoint logoCenter() const;
 
 private:
-	int errorTop() const override;
+	void updateControlsGeometry();
 
 	void sendCheckPasswordRequest();
 	void setupControls();
@@ -54,7 +56,10 @@ private:
 
 	rpl::event_stream<QByteArray> _qrCodes;
 	rpl::event_stream<bool> _qrActive;
-	Ui::LinkButton *_skip = nullptr;
+	Ui::RpWidget *_code = nullptr;
+	Ui::RpWidget *_failure = nullptr;
+	Ui::RoundButton *_retry = nullptr;
+	Ui::RoundButton *_skip = nullptr;
 	Ui::LinkButton *_passkey = nullptr;
 	base::Timer _refreshTimer;
 	mtpRequestId _requestId = 0;

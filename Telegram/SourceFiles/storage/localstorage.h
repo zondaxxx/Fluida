@@ -66,7 +66,7 @@ void writeUpdateManifest(
 	QByteArray *signature);
 
 void writeBackground(const Data::WallPaper &paper, const QImage &image);
-bool readBackground();
+bool readBackground(bool customOnly = false);
 void moveLegacyBackground(
 	const QString &fromBasePath,
 	const MTP::AuthKeyPtr &fromLocalKey,
@@ -86,6 +86,7 @@ void clearTheme();
 [[nodiscard]] Window::Theme::Saved readThemeAfterSwitch();
 
 [[nodiscard]] Window::Theme::Object ReadThemeContent();
+[[nodiscard]] Window::Theme::Object ReadThemeContent(bool night);
 
 void writeLangPack();
 void pushRecentLanguage(const Lang::Language &language);

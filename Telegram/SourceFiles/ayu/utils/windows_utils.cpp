@@ -10,6 +10,7 @@
 
 #include "ayu/ui/ayu_logo.h"
 #include "base/platform/win/base_windows_winrt.h"
+#include "core/version.h"
 #include "platform/win/windows_app_user_model_id.h"
 
 #include <propvarutil.h>
@@ -43,7 +44,10 @@ void ProcessLegacy(const QString &iconPath) {
 	const auto appdata = QDir::fromNativeSeparators(qgetenv("APPDATA"));
 	const auto pinned = appdata
 		+ u"/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/"_q;
-	auto shortcut = pinned + u"AyuGram Desktop.lnk"_q;
+	auto shortcut = pinned + AppDisplayName.utf16() + u".lnk"_q;
+	if (!QFile::exists(shortcut)) {
+		shortcut = pinned + u"AyuGram Desktop.lnk"_q;
+	}
 	if (!QFile::exists(shortcut)) {
 		shortcut = pinned + u"AyuGram.lnk"_q;
 	}
@@ -123,7 +127,12 @@ void ProcessNewShortcuts(const QString &iconPath) {
 		return;
 	}
 
+	const auto name = AppDisplayName.utf16();
+	const auto shortcutName = name + u".lnk"_q;
 	const auto shortcuts = {
+		path + name + '/' + shortcutName,
+		path + AppName.utf16() + '/' + shortcutName,
+		path + shortcutName,
 		path + u"AyuGram Desktop/AyuGram.lnk"_q,
 		path + u"AyuGram/AyuGram.lnk"_q,
 		path + u"AyuGram.lnk"_q,

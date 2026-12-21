@@ -8,7 +8,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "api/api_common.h"
+#include "base/unique_qptr.h"
+#include "ui/effects/animations.h"
 #include "ui/text/text_entity.h"
+
+// AyuGram includes
+#include "ui/effects/message_sending_animation_common.h"
+
 
 namespace Api {
 enum class SendProgressType;
@@ -25,9 +31,50 @@ class GroupCall;
 
 class History;
 
+namespace Ui {
+class RpWidget;
+} // namespace Ui
+
+namespace Window {
+class SessionController;
+} // namespace Window
+
 namespace HistoryView::Controls {
 
 extern const char kOptionMacCmdReplyImmediately[];
+
+struct ComposeInsets {
+	int outer = 0;
+	int left = 0;
+	int gap = 0;
+};
+
+class ReplyAnimation final {
+public:
+	void start(
+		not_null<Ui::RpWidget*> parent,
+		QRect globalSource,
+		QRect header,
+		Fn<void()> repaint);
+	void stop();
+	void prepare(QPainter &p, QRect header) const;
+
+private:
+	base::unique_qptr<Ui::RpWidget> _icon;
+	Ui::Animations::Simple _animation;
+
+};
+
+[[nodiscard]] ComposeInsets FieldInsets(bool circular);
+void PaintComposeCapsule(
+	QPainter &p,
+	not_null<Window::SessionController*> window,
+	QRect area,
+	QPoint origin,
+	int headerHeight,
+	int sendWidth,
+	bool typing,
+	bool reply);
 
 struct MessageToEdit {
 	FullMsgId fullId;
@@ -44,6 +91,7 @@ struct VoiceToSend {
 	bool video = false;
 	std::shared_ptr<::Media::Encode::VideoSource> videoSource;
 	Fn<bool()> outdated;
+	Ui::RecordingSnapshot snapshot;
 };
 struct SendActionUpdate {
 	Api::SendProgressType type = Api::SendProgressType();

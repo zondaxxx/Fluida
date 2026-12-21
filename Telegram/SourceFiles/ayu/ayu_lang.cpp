@@ -7,8 +7,10 @@
 #include "ayu/ayu_lang.h"
 
 #include "ayu/ayu_settings.h"
+#include "base/flat_set.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "core/version.h"
 #include "lang/lang_instance.h"
 #include "storage/localstorage.h"
 
@@ -16,6 +18,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QRegularExpression>
 
 namespace {
 
@@ -85,6 +88,32 @@ QString AyuLanguage::getCachePath(const QString &langId) const {
 void AyuLanguage::loadCachedLanguage() {
 	const auto langPackId = Lang::GetInstance().id();
 	const auto langPackBaseId = Lang::GetInstance().baseId();
+	if (langPackId == u"ru"_q || langPackBaseId == u"ru"_q) {
+		auto &lang = Lang::GetInstance();
+		lang.applyValue("lng_fluida_qr_failed", "Не удалось получить QR-код");
+		lang.applyValue("lng_fluida_post_paging", "Листать по одному посту");
+		lang.applyValue("lng_fluida_glass_panels", "Полупрозрачные панели");
+		lang.applyValue("lng_fluida_current_wallpaper", "Оставить мой фон");
+		lang.applyValue("lng_fluida_paper", "Светлая");
+		lang.applyValue("lng_fluida_dark", "Тёмная");
+		lang.applyValue("lng_fluida_auto", "Авто");
+		lang.applyValue("lng_fluida_channel_reading", "Лента каналов");
+		lang.applyValue("lng_fluida_choose_channel", "Выберите канал для чтения");
+		lang.applyValue("lng_fluida_dimming", "Затемнение обоев");
+		lang.applyValue("lng_fluida_accent", "Цвет акцента");
+		lang.applyValue("lng_fluida_profile_badge", "Пользователь Fluida");
+		lang.applyValue("lng_fluida_profile_card", "Карточки профиля Mono");
+		lang.applyValue("lng_fluida_badge_toggle", "Метка Fluida в моём профиле");
+		lang.applyValue("lng_fluida_badge_about",
+			"Метку видите только вы на этом устройстве. Профиль в Telegram не изменится.");
+		lang.applyValue("lng_fluida_choose", "Выберите оформление");
+		lang.applyValue("lng_fluida_preview_in", "Как тебе?");
+		lang.applyValue("lng_fluida_preview_out", "То, что надо.");
+		lang.applyValue("lng_fluida_preview_input", "Сообщение");
+		lang.applyValue("lng_fluida_preview_replay", "Повторить анимацию");
+		lang.applyValue("lng_fluida_start", "Продолжить");
+		lang.applyValue("lng_fluida_sent_sound", "Звук отправки сообщения");
+	}
 	auto finalLangPackId = MapLangId(langPackId);
 
 	if (finalLangPackId.isEmpty()) {
@@ -201,6 +230,23 @@ void AyuLanguage::fetchFinished(not_null<QNetworkReply*> reply) {
 }
 
 void AyuLanguage::applyLanguageJson(const QJsonDocument &doc) {
+	static const auto kAppNameKeys = base::flat_set<QString>{
+		u"ayu_AyuAttachments"_q,
+		u"ayu_AyuDatabase"_q,
+		u"ayu_AyuPreferences"_q,
+		u"ayu_ExportDataTitle"_q,
+		u"ayu_FirstLaunchAlert"_q,
+		u"ayu_ImportDataTitle"_q,
+		u"ayu_IconAlternative"_q,
+		u"ayu_IntroAbout"_q,
+		u"ayu_KeepAliveService"_q,
+		u"ayu_PluginsNotAvailable"_q,
+		u"ayu_ReduceNetworkActivityDescription"_q,
+		u"ayu_ResetSettingsConfirmation"_q,
+		u"ayu_UpdateAyuGram"_q,
+	};
+	static const auto kAppNamePattern = QRegularExpression(
+		uR"((?<![\w@/])AyuGram(?: Desktop)?\b(?!\.\w))"_q);
 	const auto json = doc.object();
 	const auto pcSuffix = u"_PC"_q;
 	for (const auto &brokenKey : json.keys()) {
@@ -224,6 +270,10 @@ void AyuLanguage::applyLanguageJson(const QJsonDocument &doc) {
 
 		if (key.endsWith(pcSuffix)) {
 			key.chop(pcSuffix.size());
+		}
+
+		if (kAppNameKeys.contains(key)) {
+			val.replace(kAppNamePattern, AppDisplayName.utf16());
 		}
 
 		const auto hasD1 = val.contains(u"%1$d"_q);

@@ -15,6 +15,10 @@ class HistoryWidget;
 class StackItem;
 class Image;
 
+namespace Ayu::Fluida {
+enum class Page : uchar;
+} // namespace Ayu::Fluida
+
 namespace Bot {
 struct SendCommandRequest;
 } // namespace Bot
@@ -42,6 +46,7 @@ struct ReportInput;
 } // namespace Data
 
 namespace Dialogs {
+enum class ChatTypeFilter : uchar;
 struct RowDescriptor;
 class Row;
 class Key;
@@ -239,6 +244,9 @@ public:
 
 	void dialogsCancelled();
 	void toggleFiltersMenu(bool value) const;
+	void setQuickFilter(Dialogs::ChatTypeFilter filter);
+	[[nodiscard]] rpl::producer<Ayu::Fluida::Page> fluidaPageValue() const;
+	[[nodiscard]] rpl::producer<Dialogs::ChatTypeFilter> quickFilterValue() const;
 
 private:
 	void paintEvent(QPaintEvent *e) override;
@@ -346,6 +354,9 @@ private:
 		QImage &&image);
 
 	void handleHistoryBack();
+	void revealFluidaChat(
+		not_null<Ui::RpWidget*> section,
+		const SectionShow &params);
 	bool showHistoryInDifferentWindow(
 		PeerId peerId,
 		const SectionShow &params,
@@ -365,8 +376,10 @@ private:
 
 	const base::unique_qptr<Dialogs::Widget> _dialogs;
 	const base::unique_qptr<HistoryWidget> _history;
+	base::unique_qptr<Ui::RpWidget> _chatReveal;
 	object_ptr<Window::SectionWidget> _firstSection = { nullptr };
 	object_ptr<Window::SectionWidget> _mainSection = { nullptr };
+	rpl::variable<Ayu::Fluida::Page> _fluidaPage = {};
 	object_ptr<Window::SectionWidget> _thirdSection = { nullptr };
 	std::shared_ptr<Window::SectionMemento> _thirdSectionFromStack;
 	std::unique_ptr<Window::ConnectionState> _connecting;

@@ -9,6 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Ui {
 
+struct RecordingSnapshot {
+	QRect globalGeometry;
+	QImage frame;
+	crl::time capturedAt = 0;
+};
+
 struct MessageSendingAnimationFrom {
 	enum class Type {
 		None,

@@ -92,6 +92,23 @@ OverlayWidget::RendererRhi::~RendererRhi() {
 
 OverlayWidget::RendererRhi::RendererRhi(not_null<OverlayWidget*> owner)
 : _owner(owner) {
+	_owner->_releaseMediaRequests.events(
+	) | rpl::on_next([=] {
+		releaseMediaResources();
+#ifdef Q_OS_MACOS
+		if (_initialized && !_owner->_screenshotProtected) {
+			const auto rhi = _rhi;
+			const auto generation = _owner->_displayGeneration;
+			DiscardIdleMetalFrame(rhi, _rt, crl::guard(this, [=] {
+				return _initialized
+					&& _rhi == rhi
+					&& _owner->isHidden()
+					&& _owner->_displayGeneration == generation;
+			}));
+		}
+#endif // Q_OS_MACOS
+	}, _lifetime);
+
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		ranges::fill(_cacheKeys, quint64(0));
@@ -661,37 +678,21 @@ QRhiTexture *OverlayWidget::RendererRhi::acquirePoolTexture(QSize size) {
 	return tex;
 }
 
-void OverlayWidget::RendererRhi::releaseResources() {
+void OverlayWidget::RendererRhi::releaseMediaResources() {
 	if (const auto rub = base::take(_rub)) {
 		rub->release();
 	}
 	_drawCommands.clear();
+	_pendingVideoStream = nullptr;
+	for (auto *srb : _perDrawSrbs) {
+		delete srb;
+	}
+	_perDrawSrbs.clear();
 
 	for (auto &entry : _texturePool) {
 		delete entry.texture;
 	}
 	_texturePool.clear();
-
-	delete _imagePipeline;
-	_imagePipeline = nullptr;
-	delete _imageBlendPipeline;
-	_imageBlendPipeline = nullptr;
-	delete _staticContentPipeline;
-	_staticContentPipeline = nullptr;
-	delete _staticContentBlendPipeline;
-	_staticContentBlendPipeline = nullptr;
-	delete _transparentContentPipeline;
-	_transparentContentPipeline = nullptr;
-	delete _roundedCornersPipeline;
-	_roundedCornersPipeline = nullptr;
-	delete _yuv420Pipeline;
-	_yuv420Pipeline = nullptr;
-	delete _yuv420BlendPipeline;
-	_yuv420BlendPipeline = nullptr;
-	delete _nv12Pipeline;
-	_nv12Pipeline = nullptr;
-	delete _nv12BlendPipeline;
-	_nv12BlendPipeline = nullptr;
 
 	for (auto &tex : _storiesSiblingTextures) {
 		delete tex;
@@ -699,20 +700,6 @@ void OverlayWidget::RendererRhi::releaseResources() {
 	}
 	ranges::fill(_storiesSiblingSizes, QSize());
 	ranges::fill(_storiesSiblingCacheKeys, quint64(0));
-
-	delete _controlsAtlasTexture;
-	_controlsAtlasTexture = nullptr;
-	_controlsAtlasSize = QSize();
-	ranges::fill(_controlsTextures, QRect());
-
-	delete _controlsFadeTexture;
-	_controlsFadeTexture = nullptr;
-	_controlsFadeSize = QSize();
-
-	for (auto *srb : _perDrawSrbs) {
-		delete srb;
-	}
-	_perDrawSrbs.clear();
 
 	for (auto &tex : _rgbaTextures) {
 		delete tex;
@@ -738,6 +725,40 @@ void OverlayWidget::RendererRhi::releaseResources() {
 #ifdef Q_OS_MACOS
 	_metalTextureCache.flush();
 #endif // Q_OS_MACOS
+}
+
+void OverlayWidget::RendererRhi::releaseResources() {
+	releaseMediaResources();
+
+	delete _imagePipeline;
+	_imagePipeline = nullptr;
+	delete _imageBlendPipeline;
+	_imageBlendPipeline = nullptr;
+	delete _staticContentPipeline;
+	_staticContentPipeline = nullptr;
+	delete _staticContentBlendPipeline;
+	_staticContentBlendPipeline = nullptr;
+	delete _transparentContentPipeline;
+	_transparentContentPipeline = nullptr;
+	delete _roundedCornersPipeline;
+	_roundedCornersPipeline = nullptr;
+	delete _yuv420Pipeline;
+	_yuv420Pipeline = nullptr;
+	delete _yuv420BlendPipeline;
+	_yuv420BlendPipeline = nullptr;
+	delete _nv12Pipeline;
+	_nv12Pipeline = nullptr;
+	delete _nv12BlendPipeline;
+	_nv12BlendPipeline = nullptr;
+
+	delete _controlsAtlasTexture;
+	_controlsAtlasTexture = nullptr;
+	_controlsAtlasSize = QSize();
+	ranges::fill(_controlsTextures, QRect());
+
+	delete _controlsFadeTexture;
+	_controlsFadeTexture = nullptr;
+	_controlsFadeSize = QSize();
 
 	delete _placeholderTexture;
 	_placeholderTexture = nullptr;
@@ -762,7 +783,7 @@ QColor OverlayWidget::RendererRhi::rhiClearColor() {
 	} else if (_owner->_fullScreenVideo) {
 		return st::mediaviewVideoBg->c;
 	} else {
-		return st::mediaviewBg->c;
+		return _owner->backdropColor();
 	}
 }
 
@@ -772,7 +793,7 @@ std::optional<QColor> OverlayWidget::RendererRhi::clearColor() {
 	} else if (_owner->_fullScreenVideo) {
 		return st::mediaviewVideoBg->c;
 	} else {
-		return st::mediaviewBg->c;
+		return _owner->backdropColor();
 	}
 }
 
@@ -1109,10 +1130,9 @@ void OverlayWidget::RendererRhi::paintBackground() {
 	if (!_initialized) {
 		return;
 	}
-	const auto &bg = _owner->_fullScreenVideo
-		? st::mediaviewVideoBg
-		: st::mediaviewBg;
-	const auto c = bg->c;
+	const auto c = _owner->_fullScreenVideo
+		? st::mediaviewVideoBg->c
+		: _owner->backdropColor();
 	const auto vw = float(_viewport.width() * _factor);
 	const auto vh = float(_viewport.height() * _factor);
 
@@ -1599,7 +1619,7 @@ void OverlayWidget::RendererRhi::paintTransformedStaticContent(
 		_cacheKeys[index] = cacheKey;
 	}
 
-	const auto textureRect = _owner->_stories
+	const auto textureRect = (_owner->_stories || _owner->_photoAnimation.animating())
 		? StoryCropTextureRect(
 			QSizeF(image.size()),
 			geometry.rect.size())

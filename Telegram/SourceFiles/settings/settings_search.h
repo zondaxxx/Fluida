@@ -42,6 +42,7 @@ public:
 	void sectionRestoreState(const std::any &state) override;
 	[[nodiscard]] base::weak_qptr<Ui::RpWidget> createPinnedToTop(
 		not_null<QWidget*> parent) override;
+	void bindSearchRow(SectionSearchRow search);
 
 private:
 	struct IndexedEntry {

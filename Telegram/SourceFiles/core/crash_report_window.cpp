@@ -36,6 +36,11 @@ namespace {
 
 constexpr auto kDefaultProxyPort = 80;
 
+[[nodiscard]] QString UncleanShutdownText() {
+	return u"Last time %1 was not closed properly."_q.arg(
+		AppDisplayName.utf16());
+}
+
 } // namespace
 
 auto PreLaunchWindowInstance = (PreLaunchWindow*)nullptr;
@@ -44,7 +49,7 @@ PreLaunchWindow::PreLaunchWindow(QString title) {
 	setWindowIcon(Window::CreateIcon());
 	setWindowFlags(Qt::Dialog | Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint);
 
-	setWindowTitle(title.isEmpty() ? u"AyuGram"_q : title);
+	setWindowTitle(title.isEmpty() ? AppDisplayName.utf16() : title);
 
 	QPalette p(palette());
 	p.setColor(QPalette::Window, QColor(255, 255, 255));
@@ -249,7 +254,8 @@ NotStartedWindow::NotStartedWindow()
 : _label(this)
 , _log(this)
 , _close(this) {
-	_label.setText(u"Could not start AyuGram Desktop!\nYou can see complete log below:"_q);
+	_label.setText(u"Could not start %1!\nYou can see the full log below."_q.arg(
+		AppDisplayName.utf16()));
 
 	_log.setPlainText(Logs::full());
 
@@ -399,9 +405,9 @@ LastCrashedWindow::LastCrashedWindow(
 		[=] { networkSettings(); });
 
 	if (_sendingState == SendingNoReport) {
-		_label.setText(u"Last time AyuGram Desktop was not closed properly."_q);
+		_label.setText(UncleanShutdownText());
 	} else {
-		_label.setText(u"Last time AyuGram Desktop crashed :("_q);
+		_label.setText(u"Last time %1 crashed :("_q.arg(AppDisplayName.utf16()));
 	}
 
 	if (_updaterData) {
@@ -495,7 +501,7 @@ LastCrashedWindow::LastCrashedWindow(
 	});
 	_saveReport.setText(u"SAVE TO FILE"_q);
 	connect(&_saveReport, &QPushButton::clicked, [=] { saveReport(); });
-	_getApp.setText(u"GET THE LATEST VERSION OF AYUGRAM DESKTOP"_q);
+	_getApp.setText(u"VIEW UPSTREAM SOURCE CODE"_q);
 	connect(&_getApp, &QPushButton::clicked, [=] {
 		QDesktopServices::openUrl(u"https://github.com/AyuGram/AyuGramDesktop"_q);
 	});
@@ -515,7 +521,12 @@ LastCrashedWindow::LastCrashedWindow(
 }
 
 void LastCrashedWindow::saveReport() {
-	QString to = QFileDialog::getSaveFileName(0, u"AyuGram Crash Report"_q, QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + u"/report.telegramcrash"_q, u"Telegram crash report (*.telegramcrash)"_q);
+	const auto to = QFileDialog::getSaveFileName(
+		nullptr,
+		u"%1 Crash Report"_q.arg(AppDisplayName.utf16()),
+		QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)
+			+ u"/report.telegramcrash"_q,
+		u"Telegram crash report (*.telegramcrash)"_q);
 	if (!to.isEmpty()) {
 		QFile file(to);
 		if (file.open(QIODevice::WriteOnly)) {
@@ -623,7 +634,7 @@ void LastCrashedWindow::checkingFinished() {
 	if (!version.isEmpty()) {
 		addFormPart(
 			u"sentry[release]"_q,
-			u"ayugram-desktop@%1"_q.arg(version));
+			u"fluida@%1"_q.arg(version));
 	}
 	auto dumpFile = minidumpFileName();
 	if (!dumpFile.isEmpty()) {
@@ -889,7 +900,9 @@ void LastCrashedWindow::updateControls() {
 		h += _networkSettings.height() + padding;
 	}
 
-	QSize s(2 * padding + QFontMetrics(_label.font()).horizontalAdvance(u"Last time AyuGram Desktop was not closed properly."_q) + padding + _networkSettings.width(), h);
+	const auto labelWidth = QFontMetrics(_label.font()).horizontalAdvance(
+		UncleanShutdownText());
+	const auto s = QSize(3 * padding + labelWidth + _networkSettings.width(), h);
 	if (s == size()) {
 		resizeEvent(0);
 	} else {

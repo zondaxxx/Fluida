@@ -41,9 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_themes_chat.h"
 #include "window/themes/window_themes_embedded.h"
 #include "window/window_controller.h"
-#ifdef Q_OS_MAC
-#include "ayu/ayu_settings.h"
-#endif // Q_OS_MAC
 
 #include <QtCore/QBuffer>
 #include <QtCore/QJsonDocument>
@@ -68,10 +65,6 @@ struct Applying {
 
 base::NeverFreedPointer<ChatBackground> GlobalBackground;
 Applying GlobalApplying;
-
-inline bool AreTestingTheme() {
-	return !GlobalApplying.paletteForRevert.isEmpty();
-}
 
 [[nodiscard]] QImage ReadDefaultImage() {
 	return Ui::ReadBackgroundImage(
@@ -527,80 +520,11 @@ void ClearEditingPalette() {
 	QFile(EditingPalettePath()).remove();
 }
 
-#ifdef Q_OS_MAC
-struct LiquidGlassColorSpec {
-	QLatin1String name;
-	style::color color;
-	uchar alpha;
-};
-
-[[nodiscard]] std::vector<LiquidGlassColorSpec> LiquidGlassSpecs() {
-	return {
-		{ QLatin1String("titleBg"), st::titleBg, 115 },
-		{ QLatin1String("titleBgActive"), st::titleBgActive, 115 },
-		{ QLatin1String("sideBarBg"), st::sideBarBg, 110 },
-		{ QLatin1String("sideBarBgActive"), st::sideBarBgActive, 175 },
-		{ QLatin1String("sideBarBgRipple"), st::sideBarBgRipple, 150 },
-		{ QLatin1String("dialogsBg"), st::dialogsBg, 155 },
-		{ QLatin1String("windowBg"), st::windowBg, 155 },
-		{ QLatin1String("dialogsBgOver"), st::dialogsBgOver, 180 },
-		{ QLatin1String("windowBgOver"), st::windowBgOver, 180 },
-		{ QLatin1String("dialogsBgActive"), st::dialogsBgActive, 215 },
-		{ QLatin1String("topBarBg"), st::topBarBg, 165 },
-		{ QLatin1String("historyComposeAreaBg"), st::historyComposeAreaBg, 165 },
-		{ QLatin1String("historyComposeButtonBg"), st::historyComposeButtonBg, 165 },
-		{ QLatin1String("historyReplyBg"), st::historyReplyBg, 165 },
-		{ QLatin1String("historyPinnedBg"), st::historyPinnedBg, 165 },
-		{ QLatin1String("menuBg"), st::menuBg, 205 },
-		{ QLatin1String("boxBg"), st::boxBg, 205 },
-		{ QLatin1String("importantTooltipBg"), st::importantTooltipBg, 205 },
-		{ QLatin1String("shadowFg"), st::shadowFg, 55 },
-		{ QLatin1String("titleShadow"), st::titleShadow, 55 },
-	};
-}
-
-std::vector<QColor> LiquidGlassSavedColors;
-bool LiquidGlassPaletteApplied = false;
-
-void ApplyLiquidGlassChrome(bool captureBase) {
-	const auto specs = LiquidGlassSpecs();
-	if (captureBase || LiquidGlassSavedColors.size() != specs.size()) {
-		LiquidGlassSavedColors.resize(specs.size());
-		for (auto i = std::size_t(0); i != specs.size(); ++i) {
-			LiquidGlassSavedColors[i] = specs[i].color->c;
-		}
-		LiquidGlassPaletteApplied = false;
-	}
-	const auto enabled = AyuSettings::getInstance().liquidGlass();
-	if (enabled) {
-		for (auto i = std::size_t(0); i != specs.size(); ++i) {
-			const auto base = LiquidGlassSavedColors[i];
-			if (base.alpha() == 255) {
-				style::main_palette::setColor(
-					specs[i].name,
-					uchar(base.red()),
-					uchar(base.green()),
-					uchar(base.blue()),
-					specs[i].alpha);
-			}
-		}
-		LiquidGlassPaletteApplied = true;
-	} else if (LiquidGlassPaletteApplied) {
-		for (auto i = std::size_t(0); i != specs.size(); ++i) {
-			const auto base = LiquidGlassSavedColors[i];
-			style::main_palette::setColor(
-				specs[i].name,
-				uchar(base.red()),
-				uchar(base.green()),
-				uchar(base.blue()),
-				uchar(base.alpha()));
-		}
-		LiquidGlassPaletteApplied = false;
-	}
-}
-#endif // Q_OS_MAC
-
 } // namespace
+
+bool AreTestingTheme() {
+	return !GlobalApplying.paletteForRevert.isEmpty();
+}
 
 ChatBackground::AdjustableColor::AdjustableColor(style::color data)
 : item(data)
@@ -657,14 +581,6 @@ void ChatBackground::start() {
 
 	initialRead();
 
-#ifdef Q_OS_MAC
-	AyuSettings::getInstance().liquidGlassChanges(
-	) | rpl::on_next([=](bool) {
-		ApplyLiquidGlassChrome(false);
-		style::NotifyPaletteChanged();
-	}, _lifetime);
-#endif // Q_OS_MAC
-
 	Core::App().domain().activeSessionValue(
 	) | rpl::filter([=](Main::Session *session) {
 		return session != _session;
@@ -720,6 +636,7 @@ void ChatBackground::start() {
 		const auto &settings = Core::App().settings();
 		if (!settings.systemAccentColorEnabled()
 			|| _themeObject.cloud.id
+			|| AreTestingTheme()
 			|| editingTheme()) {
 			return;
 		}
@@ -1181,9 +1098,6 @@ void ChatBackground::saveForRevert() {
 }
 
 void ChatBackground::saveAdjustableColors() {
-#ifdef Q_OS_MAC
-	ApplyLiquidGlassChrome(true);
-#endif // Q_OS_MAC
 	for (auto &color : _adjustableColors) {
 		color.original = color.item->c;
 	}
@@ -1196,7 +1110,9 @@ void ChatBackground::restoreAdjustableColors() {
 	}
 }
 
-void ChatBackground::setTestingTheme(Instance &&theme) {
+void ChatBackground::setTestingTheme(
+		Instance &&theme,
+		bool restoreCustomBackground) {
 	style::main_palette::apply(theme.palette);
 	saveAdjustableColors();
 
@@ -1215,6 +1131,10 @@ void ChatBackground::setTestingTheme(Instance &&theme) {
 				Data::details::TestingEditorWallPaper(),
 				base::take(_prepared));
 		}
+	} else if (restoreCustomBackground && Local::readBackground(true)) {
+		if (!theme.background.isNull()) {
+			setThemeData(std::move(theme.background), theme.tiled);
+		}
 	} else if (switchToThemeBackground) {
 		saveForRevert();
 		set(
@@ -1224,6 +1144,9 @@ void ChatBackground::setTestingTheme(Instance &&theme) {
 	} else {
 		// Apply current background image so that service bg colors are recounted.
 		set(_paper, std::move(_original));
+		if (restoreCustomBackground) {
+			setTile(nightMode() ? _tileDayValue : _tileNightValue);
+		}
 	}
 	_updates.fire({ BackgroundUpdate::Type::TestingTheme, tile() });
 }
@@ -1253,6 +1176,8 @@ void ChatBackground::applyDefaultThemeAccentColorizer() {
 
 void ChatBackground::keepApplied(const Object &object, bool write) {
 	setThemeObject(object);
+	_originalForRevert = QImage();
+	_paperForRevert = Data::details::UninitializedWallPaper();
 	if (Data::details::IsTestingEditorWallPaper(_paper)) {
 		setPaper(Data::CustomWallPaper());
 		_themeImage = QImage();
@@ -1471,13 +1396,17 @@ bool Apply(
 	return false;
 }
 
-bool Apply(std::unique_ptr<Preview> preview) {
+bool Apply(
+		std::unique_ptr<Preview> preview,
+		bool restoreCustomBackground) {
 	GlobalApplying.data.object = std::move(preview->object);
 	GlobalApplying.data.cache = std::move(preview->instance.cached);
 	if (GlobalApplying.paletteForRevert.isEmpty()) {
 		GlobalApplying.paletteForRevert = style::main_palette::save();
 	}
-	Background()->setTestingTheme(std::move(preview->instance));
+	Background()->setTestingTheme(
+		std::move(preview->instance),
+		restoreCustomBackground);
 	return true;
 }
 

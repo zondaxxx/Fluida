@@ -113,15 +113,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QTextEdit>
 
 // AyuGram includes
+#include "api/api_news_feed.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/platform/base_platform_haptic.h"
+#include "ui/power_saving.h"
+#include "ui/widgets/tooltip.h"
+#include "window/window_peer_menu.h"
 
 
 namespace Dialogs {
 namespace {
 
 constexpr auto kSearchPerPage = 50;
+constexpr auto kQuickFilterDuration = crl::time(190);
 constexpr auto kStoriesExpandDuration = crl::time(200);
 constexpr auto kSearchRequestDelay = crl::time(900);
 
@@ -200,6 +207,65 @@ public:
 		return QAccessible::NoRole;
 	}
 };
+
+class QuickFilterButton final : public Ui::AbstractButton {
+public:
+	using Ui::AbstractButton::AbstractButton;
+
+	Qt::FocusPolicy accessibilityFocusPolicy() override {
+		return Qt::TabFocus;
+	}
+
+	Ui::AccessibilityState accessibilityState() const override {
+		auto result = AbstractButton::accessibilityState();
+		result.selectable = isPageTab();
+		result.selected = selected;
+		return result;
+	}
+
+	bool selected = false;
+	bool compact = false;
+
+private:
+	void onStateChanged(State was, StateChangeSource source) override {
+		update();
+	}
+};
+
+[[nodiscard]] object_ptr<Ui::InputField> MakeSearchField(
+		not_null<Ui::RpWidget*> parent) {
+	const auto make = [&](const style::InputField &st) {
+		return object_ptr<Ui::InputField>(parent, st, tr::lng_dlg_filter());
+	};
+	if (!Ayu::SupportsWindowGlass()) {
+		return make(st::dialogsFilter);
+	}
+	struct Style {
+		style::InputField field = st::dialogsFilter;
+		style::owned_color bg{ field.textBg->c };
+		style::owned_color active{ field.textBgActive->c };
+	};
+	const auto local = parent->lifetime().make_state<Style>();
+	auto result = make(local->field);
+	const auto field = result.get();
+	field->paintRequest() | rpl::on_next([=] {
+		const auto &original = st::dialogsFilter;
+		const auto glass = Ayu::LiquidGlassActive(field);
+		local->field.borderRadius = glass
+			? Ayu::GlassRadius(original.borderRadius)
+			: original.borderRadius;
+		if (glass) {
+			local->bg.update(Ayu::GlassTint(original.textBg->c, 92));
+			local->active.update(Ayu::GlassTint(original.textBgActive->c, 130));
+		}
+		local->field.textBg = glass ? local->bg.color() : original.textBg;
+		local->field.borderFg = glass ? local->bg.color() : original.borderFg;
+		local->field.textBgActive = glass
+			? local->active.color()
+			: original.textBgActive;
+	}, field->lifetime());
+	return result;
+}
 
 [[nodiscard]] bool RedirectTextToSearch(const QString &text) {
 	for (const auto &ch : text) {
@@ -299,7 +365,7 @@ Widget::Widget(
 	.under = object_ptr<MenuUnderButton>(_searchControls),
 })
 , _searchForNarrowLayout(_searchControls, st::dialogsSearchForNarrowFilters)
-, _search(_searchControls, st::dialogsFilter, tr::lng_dlg_filter())
+, _search(MakeSearchField(_searchControls.get()))
 , _chooseFromUser(
 	_searchControls,
 	object_ptr<Ui::IconButton>(this, st::dialogsSearchFrom))
@@ -656,18 +722,6 @@ Widget::Widget(
 	setupScrollUpButton();
 	setupTouchChatPreview();
 
-	const auto overscrollBg = [=] {
-		return anim::color(
-			st::dialogsBg,
-			st::dialogsBgOver,
-			_childListShown.current());
-	};
-	_scroll->setOverscrollBg(overscrollBg());
-	style::PaletteChanged(
-	) | rpl::on_next([=] {
-		_scroll->setOverscrollBg(overscrollBg());
-	}, lifetime());
-
 	if (_layout != Layout::Child) {
 		setupConnectingWidget();
 
@@ -700,7 +754,6 @@ Widget::Widget(
 
 		_childListShown.changes(
 		) | rpl::on_next([=] {
-			_scroll->setOverscrollBg(overscrollBg());
 			updateControlsGeometry();
 		}, lifetime());
 
@@ -721,6 +774,12 @@ Widget::Widget(
 		&& (Core::App().settings().chatFiltersHorizontal()
 			|| !controller->enoughSpaceForFilters())) {
 		toggleFiltersMenu(true);
+	}
+	if (_layout == Layout::Main && controller->isPrimary()) {
+		setupQuickFilters();
+		Ayu::Fluida::Changes() | rpl::on_next([=] {
+			setupQuickFilters();
+		}, lifetime());
 	}
 
 	setupFrozenAccountBar();
@@ -1361,7 +1420,9 @@ void Widget::updateCommunityAddChatButton() {
 		object_ptr<Ui::RpWidget>(_innerList)));
 	const auto placeholder = _communityAddChatPlaceholder.get();
 	placeholder->paintOn([placeholder](QPainter &p) {
-		p.fillRect(placeholder->rect(), st::dialogsBg);
+		if (!Ayu::LiquidGlassActive(placeholder)) {
+			p.fillRect(placeholder->rect(), st::dialogsBg);
+		}
 	});
 
 	raw->setParent(_scroll);
@@ -1942,6 +2003,9 @@ void Widget::updateControlsVisibility(bool fast) {
 	}
 	_searchControls->setVisible(
 		!_openedFolder && !_openedForum && !_openedCommunity);
+	if (_quickHeader) {
+		_quickHeader->setVisible(_searchControls->y() > 0);
+	}
 	if (_moreChatsBar) {
 		_moreChatsBar->show();
 	}
@@ -1950,6 +2014,9 @@ void Widget::updateControlsVisibility(bool fast) {
 	}
 	if (_chatFilters) {
 		_chatFilters->setVisible(!_openedForum);
+	}
+	if (_quickTabs && _updateScrollGeometryCached) {
+		_updateScrollGeometryCached();
 	}
 	updateCommunityOverlaysVisibility();
 	if (_openedFolder || _openedForum || _openedCommunity) {
@@ -2027,6 +2094,315 @@ void Widget::updateHasFocus(not_null<QWidget*> focused) {
 	}
 }
 
+rpl::producer<ChatTypeFilter> Widget::quickFilterValue() const {
+	return _quickFilter.value();
+}
+
+void Widget::setQuickFilter(ChatTypeFilter filter) {
+	if (searchHidesTopBarContent()) {
+		cancelSearch({ .forceFullCancel = true });
+	}
+	if (controller()->content()->firstSection()
+		|| _openedForum
+		|| _openedFolder
+		|| _openedCommunity
+		|| controller()->activeChatsFilterCurrent()
+		|| controller()->adaptive().isOneColumn()) {
+		controller()->setActiveChatsFilter(0);
+	}
+	const auto previous = _quickFilter.current();
+	if (previous == filter) {
+		jumpToTop();
+		return;
+	}
+	_chatsFilterSlideCanvas = nullptr;
+	const auto animated = !isHidden()
+		&& !_showAnimation
+		&& !anim::Disabled()
+		&& !PowerSaving::On(PowerSaving::kAnimations)
+		&& _quickTabs
+		&& !_quickTabs->isHidden();
+	auto before = animated ? grabForChatsFilterSlide() : QPixmap();
+	_quickFilter = filter;
+	_inner->switchToQuickFilter(filter);
+	if (!before.isNull()) {
+		startChatsFilterSlide(
+			std::move(before),
+			grabForChatsFilterSlide(),
+			filter < previous,
+			st::dialogsFilterSlideDuration);
+	}
+}
+
+void Widget::setupQuickHeader() {
+	_quickHeader = base::make_unique_q<Ui::RpWidget>(this);
+	const auto header = _quickHeader.get();
+	header->setProperty("fluidaWindowDrag", true);
+	_searchIcon = base::make_unique_q<Ui::RpWidget>(_search.get());
+	_searchIcon->setAttribute(Qt::WA_TransparentForMouseEvents);
+	_searchIcon->paintOn([icon = _searchIcon.get()](QPainter &p) {
+		st::menuIconSearch.paintInCenter(p, icon->rect(), st::dialogsTextFg->c);
+	});
+	_searchIcon->show();
+	updateSearchMargins();
+	const auto add = [&](
+			const QString &label,
+			const style::icon &icon,
+			Fn<void()> callback) {
+		const auto button = Ui::CreateChild<QuickFilterButton>(header);
+		button->setAccessibleName(label);
+		button->setPointerCursor(true);
+		button->setClickedCallback(std::move(callback));
+		Ui::InstallTooltip(button, [=] { return label; });
+		button->paintOn([=, glyph = &icon](QPainter &p) {
+			const auto over = button->isOver() || button->hasFocus();
+			if (over) {
+				p.setPen(Qt::NoPen);
+				p.setBrush(st::dialogsBgOver->c);
+				p.setRenderHint(QPainter::Antialiasing);
+				p.drawEllipse(button->rect());
+			}
+			glyph->paintInCenter(p, button->rect(), over
+				? st::windowActiveTextFg->c
+				: st::dialogsNameFg->c);
+		});
+		button->show();
+		return button;
+	};
+	const auto window = controller();
+	const auto compose = add(
+		tr::lng_bot_new_chat(tr::now),
+		st::menuIconEdit,
+		[=] {
+			Window::ShowChooseRecipientBox(
+				window,
+				[weak = base::make_weak(window)](not_null<Data::Thread*> thread) {
+					if (const auto strong = weak.get()) {
+						strong->showThread(thread);
+					}
+					return true;
+				},
+				tr::lng_bot_new_chat());
+		});
+	const auto news = add(
+		tr::lng_menu_news(tr::now),
+		st::menuIconNews,
+		[=] { window->openNews(); });
+	rpl::combine(
+		Api::NewsAvailableValue(&session()),
+		AyuSettings::getInstance().showNewsInDrawerValue()
+	) | rpl::on_next([=](bool available, bool enabled) {
+		news->setVisible(available && enabled && !session().supportMode());
+		header->update();
+	}, header->lifetime());
+	header->sizeValue() | rpl::on_next([=](QSize size) {
+		const auto side = st::fluidaHeaderButton;
+		const auto top = (size.height() - side) / 2;
+		const auto skip = st::fluidaTabPadding;
+		compose->setGeometryToRight(skip, top, side, side);
+		news->setGeometryToRight(skip + side, top, side, side);
+	}, header->lifetime());
+	const auto filters = &session().data().chatsFilters();
+	rpl::merge(
+		quickFilterValue() | rpl::to_empty,
+		window->activeChatsFilter() | rpl::to_empty,
+		filters->changed()
+	) | rpl::on_next([=] {
+		const auto id = window->activeChatsFilterCurrent();
+		const auto &list = filters->list();
+		const auto i = id
+			? ranges::find(list, id, &Data::ChatFilter::id)
+			: end(list);
+		const auto folder = (i != end(list))
+			? i->titleText().text.trimmed()
+			: QString();
+		header->setAccessibleName(!folder.isEmpty()
+			? folder
+			: (_quickFilter.current() == ChatTypeFilter::Channels)
+			? tr::lng_recent_channels(tr::now)
+			: tr::lng_recent_chats(tr::now));
+		header->update();
+	}, header->lifetime());
+	header->paintOn([=](QPainter &p) {
+		const auto title = header->accessibleName();
+		const auto end = st::fluidaTabPadding
+			+ st::fluidaHeaderButton * (news->isHidden() ? 1 : 2);
+		const auto start = st::fluidaHeaderSkip;
+		const auto available = std::max(header->width() - end - start, 0);
+		const auto bounds = QRect(
+			style::RightToLeft() ? end : start,
+			0,
+			available,
+			header->height());
+		p.setFont(st::fluidaHeaderFont);
+		p.setPen(st::dialogsNameFg->c);
+		p.drawText(
+			bounds,
+			Qt::AlignLeading | Qt::AlignVCenter,
+			st::fluidaHeaderFont->elided(title, available));
+	});
+}
+
+void Widget::setupQuickFilters() {
+	if (!Ayu::Fluida::Enabled()) {
+		if (_quickTabs) {
+			_chatsFilterSlideCanvas = nullptr;
+			_quickTabs = nullptr;
+			_quickHeader = nullptr;
+			_searchIcon = nullptr;
+			updateSearchMargins();
+			if (_quickFilter.current() != ChatTypeFilter::All) {
+				_quickFilter = ChatTypeFilter::All;
+				_inner->switchToQuickFilter(ChatTypeFilter::All);
+			}
+			updateControlsGeometry();
+		}
+		return;
+	} else if (_quickTabs) {
+		_quickTabs->update();
+		return;
+	}
+	setupQuickHeader();
+	_quickTabs = base::make_unique_q<Ui::RpWidget>(this);
+	const auto tabs = _quickTabs.get();
+	tabs->stackUnder(_scroll);
+	struct Selection {
+		QuickFilterButton *target = nullptr;
+		QRectF from;
+		Ui::Animations::Simple slide;
+
+		[[nodiscard]] QRectF position() const {
+			const auto to = QRectF(target->geometry());
+			const auto t = slide.value(1.);
+			return QRectF(
+				from.topLeft() + (to.topLeft() - from.topLeft()) * t,
+				from.size() + (to.size() - from.size()) * t);
+		}
+	};
+	const auto selection = tabs->lifetime().make_state<Selection>();
+	tabs->paintOn([=](QPainter &p) {
+		if (!selection->target) {
+			return;
+		}
+		const auto box = selection->position();
+		auto fill = st::windowActiveTextFg->c;
+		fill.setAlpha(38);
+		p.setPen(Qt::NoPen);
+		p.setBrush(fill);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.drawRoundedRect(box, box.height() / 2., box.height() / 2.);
+	});
+	auto buttons = std::vector<QuickFilterButton*>();
+	const auto add = [&](
+			ChatTypeFilter filter,
+			const QString &label,
+			const style::icon &icon) {
+		const auto button = Ui::CreateChild<QuickFilterButton>(tabs);
+		buttons.push_back(button);
+		button->setPointerCursor(true);
+		button->setAccessibleName(label);
+		button->setIsPageTab(true);
+		button->setClickedCallback([=] { setQuickFilter(filter); });
+		Ui::InstallTooltip(button, [=] { return label; });
+		quickFilterValue() | rpl::on_next([=](ChatTypeFilter current) {
+			if (button->selected == (filter == current)) {
+				return;
+			}
+			button->selected = (filter == current);
+			if (button->selected) {
+				if (selection->target
+					&& tabs->isVisible()
+					&& !controller()->activeChatsFilterCurrent()
+					&& !anim::Disabled()
+					&& !PowerSaving::On(PowerSaving::kAnimations)) {
+					selection->from = selection->position();
+					selection->slide.stop();
+					selection->slide.start(
+						[=] { tabs->update(); },
+						0., 1., kQuickFilterDuration, anim::easeOutCubic);
+				} else {
+					selection->slide.stop();
+				}
+				selection->target = button;
+				tabs->update();
+			}
+			auto event = QAccessibleEvent(
+				button,
+				button->selected
+					? QAccessible::SelectionAdd
+					: QAccessible::SelectionRemove);
+			QAccessible::updateAccessibility(&event);
+			button->update();
+		}, button->lifetime());
+		button->paintOn([=, glyph = &icon](QPainter &p) {
+			const auto active = button->selected;
+			const auto over = button->isOver() || button->hasFocus();
+			const auto fg = active
+				? st::windowActiveTextFg->c
+				: over
+				? st::dialogsNameFg->c
+				: st::dialogsTextFg->c;
+			if (over && !active) {
+				const auto radius = button->height() / 2.;
+				auto bg = fg;
+				bg.setAlpha(20);
+				p.setPen(Qt::NoPen);
+				p.setBrush(bg);
+				p.setRenderHint(QPainter::Antialiasing);
+				p.drawRoundedRect(button->rect(), radius, radius);
+			}
+			if (button->compact) {
+				glyph->paintInCenter(p, button->rect(), fg);
+			} else {
+				p.setPen(fg);
+				p.setFont(st::fluidaTabFont);
+				p.drawText(button->rect(), Qt::AlignCenter, label);
+			}
+		});
+		button->show();
+	};
+	add(
+		ChatTypeFilter::All,
+		tr::lng_filters_all_short(tr::now),
+		st::menuIconChats);
+	add(
+		ChatTypeFilter::Private,
+		tr::lng_filters_name_people(tr::now),
+		st::menuIconPersonal);
+	add(
+		ChatTypeFilter::Groups,
+		tr::lng_notification_groups(tr::now),
+		st::menuIconGroups);
+	add(
+		ChatTypeFilter::Channels,
+		tr::lng_notification_channels(tr::now),
+		st::menuIconChannel);
+	tabs->widthValue() | rpl::on_next([=](int width) {
+		selection->slide.stop();
+		const auto count = int(buttons.size());
+		const auto skip = st::fluidaTabPadding;
+		const auto available = width - 2 * skip;
+		const auto textWidth = [](QuickFilterButton *button) {
+			return st::fluidaTabFont->width(button->accessibleName());
+		};
+		auto total = 0;
+		for (const auto button : buttons) {
+			total += textWidth(button);
+		}
+		const auto compact = (available < total + count * skip);
+		const auto extra = (available - (compact ? 0 : total)) / count;
+		const auto y = (st::fluidaTabsHeight - st::fluidaTabHeight) / 2;
+		auto left = skip;
+		for (const auto button : buttons) {
+			button->compact = compact;
+			const auto w = std::max(0, extra + (compact ? 0 : textWidth(button)));
+			button->setGeometryToLeft(left, y, w, st::fluidaTabHeight);
+			left += w;
+		}
+	}, tabs->lifetime());
+	updateControlsGeometry();
+}
+
 void Widget::toggleFiltersMenu(bool enabled) {
 	if (_layout == Layout::Child) {
 		enabled = false;
@@ -2058,7 +2434,8 @@ void Widget::toggleFiltersMenu(bool enabled) {
 			_chatFilters.get(),
 			&session(),
 			[this](FilterId id) {
-				if (controller()->activeChatsFilterCurrent() != id) {
+				if (controller()->activeChatsFilterCurrent() != id
+					|| _quickFilter.current() != ChatTypeFilter::All) {
 					controller()->setActiveChatsFilter(id);
 				} else {
 					_scroll->scrollToY(0);
@@ -2087,6 +2464,7 @@ void Widget::toggleFiltersMenu(bool enabled) {
 		updateControlsGeometry();
 	} else {
 		_chatFilters = nullptr;
+		updateControlsGeometry();
 	}
 }
 
@@ -2574,36 +2952,94 @@ void Widget::showSearchInTopBar(anim::type animated) {
 void Widget::switchToChatsFilter(FilterId id) {
 	const auto was = _inner->filterId();
 	_chatsFilterForTopBarSuggestion = id;
+	const auto apply = [&] {
+		if (_quickFilter.current() != ChatTypeFilter::All) {
+			_quickFilter = ChatTypeFilter::All;
+			_inner->switchToQuickFilter(ChatTypeFilter::All);
+		}
+		_inner->switchToFilter(id);
+		if (_quickTabs) {
+			updateControlsGeometry();
+		}
+	};
 	const auto animated = (was != id)
 		&& !isHidden()
 		&& !_showAnimation
-		&& (_chatsFilterSwipeSwitch
-			|| (_chatFilters && !_chatFilters->isHidden()));
+		&& (_quickTabs
+			? (_scroll->isVisible()
+				&& _widthAnimationCache.isNull()
+				&& !_childList
+				&& !_openedForum
+				&& !_openedFolder
+				&& !_openedCommunity
+				&& !_suggestions
+				&& !searchHidesTopBarContent()
+				&& !anim::Disabled()
+				&& !PowerSaving::On(PowerSaving::kAnimations))
+			: (_chatsFilterSwipeSwitch
+				|| (_chatFilters && !_chatFilters->isHidden())));
+	if (animated || _quickTabs) {
+		_chatsFilterSlideCanvas = nullptr;
+	}
 	if (!animated) {
-		_inner->switchToFilter(id);
+		apply();
 		return;
 	}
 	const auto &list = session().data().chatsFilters().list();
 	const auto indexOf = [&](FilterId filterId) {
-		return int(ranges::find(list, filterId, &Data::ChatFilter::id)
-			- begin(list));
+		const auto i = ranges::find(list, filterId, &Data::ChatFilter::id);
+		return (_quickTabs && !filterId && i == end(list))
+			? -1
+			: int(i - begin(list));
 	};
-	const auto slideLeft = (indexOf(id) < indexOf(was));
+	const auto from = indexOf(was);
+	const auto to = indexOf(id);
+	if (_quickTabs && std::max(from, to) == int(list.size())) {
+		apply();
+		return;
+	}
+	const auto slideLeft = (to < from);
 	const auto duration = _chatsFilterSwipeSwitch
 		? st::dialogsFilterSwipeSlideDuration
 		: st::dialogsFilterSlideDuration;
-	_chatsFilterSlideCanvas = nullptr;
+	const auto area = [&] {
+		return (_quickTabs && !_quickTabs->isHidden())
+			? _scroll->geometry().united(_quickTabs->geometry())
+			: _scroll->geometry();
+	};
+	const auto grab = [&] {
+		auto scroll = grabForChatsFilterSlide();
+		if (!_quickTabs || _quickTabs->isHidden()) {
+			return scroll;
+		}
+		const auto rect = area();
+		const auto ratio = style::DevicePixelRatio();
+		auto result = QPixmap(rect.size() * ratio);
+		result.setDevicePixelRatio(ratio);
+		result.fill(_inner->currentBg().color());
+		{
+			QPainter p(&result);
+			Ui::RenderWidget(p, _quickTabs, QPoint());
+			p.setCompositionMode(QPainter::CompositionMode_Source);
+			p.drawPixmap(_scroll->pos() - rect.topLeft(), scroll);
+		}
+		return result;
+	};
 	_innerList->resizeToWidth(_scroll->width());
-	auto wasCache = grabForChatsFilterSlide();
-	_inner->switchToFilter(id);
-	if (_inner->filterId() == was) {
+	const auto rect = area();
+	auto wasCache = grab();
+	apply();
+	if (_inner->filterId() == was || (_quickTabs && area() != rect)) {
 		return;
 	}
 	startChatsFilterSlide(
 		std::move(wasCache),
-		grabForChatsFilterSlide(),
+		grab(),
 		slideLeft,
 		duration);
+	if (_quickTabs && _chatsFilterSlideCanvas) {
+		_chatsFilterSlideCanvas->setGeometry(rect);
+	}
 }
 
 QPixmap Widget::grabForChatsFilterSlide() {
@@ -2611,10 +3047,9 @@ QPixmap Widget::grabForChatsFilterSlide() {
 	if (!hidden) {
 		_scrollToTop->hide();
 	}
-	auto result = Ui::GrabOpaque(
-		_scroll.data(),
-		_scroll->rect(),
-		st::dialogsBg->c);
+	auto result = Ayu::LiquidGlassActive(this)
+		? Ui::GrabWidget(_scroll.data(), {}, _inner->currentBg().color())
+		: Ui::GrabOpaque(_scroll.data(), _scroll->rect(), st::dialogsBg->c);
 	if (!hidden) {
 		_scrollToTop->show();
 	}
@@ -2629,13 +3064,7 @@ void Widget::startChatsFilterSlide(
 	_chatsFilterSlideCanvas = std::make_unique<Ui::RpWidget>(this);
 	const auto canvas = _chatsFilterSlideCanvas.get();
 	canvas->setAttribute(Qt::WA_TransparentForMouseEvents);
-#ifdef Q_OS_MAC
-	if (!AyuSettings::getInstance().liquidGlass()) {
-		canvas->setAttribute(Qt::WA_OpaquePaintEvent);
-	}
-#else // Q_OS_MAC
 	canvas->setAttribute(Qt::WA_OpaquePaintEvent);
-#endif // Q_OS_MAC
 	canvas->setGeometry(_scroll->geometry());
 	const auto animation
 		= canvas->lifetime().make_state<Window::SlideAnimation>();
@@ -2645,7 +3074,13 @@ void Widget::startChatsFilterSlide(
 	animation->setPixmaps(std::move(wasCache), std::move(nowCache));
 	animation->setDuration(duration);
 	canvas->paintOn([=](QPainter &p) {
-		p.fillRect(canvas->rect(), st::dialogsBg);
+		if (Ayu::LiquidGlassActive(canvas)) {
+			p.setCompositionMode(QPainter::CompositionMode_Source);
+			p.fillRect(canvas->rect(), Qt::transparent);
+			p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+		} else {
+			p.fillRect(canvas->rect(), st::dialogsBg);
+		}
 		animation->paintContents(p);
 	});
 	canvas->show();
@@ -2853,7 +3288,10 @@ QPixmap Widget::grabNonNarrowScrollFrame() {
 			Ui::RenderWidget(
 				p,
 				_chatFilters,
-				QPoint(0, skip - _chatFilters->height()));
+				QPoint(0, _chatFilters->y() - top));
+		}
+		if (_quickTabs && !_quickTabs->isHidden()) {
+			Ui::RenderWidget(p, _quickTabs, QPoint(0, _quickTabs->y() - top));
 		}
 		Ui::RenderWidget(p, _scroll, QPoint(0, skip));
 	}
@@ -2876,6 +3314,9 @@ void Widget::startWidthAnimation() {
 	if (_chatFilters) {
 		_chatFilters->hide();
 	}
+	if (_quickTabs) {
+		_quickTabs->hide();
+	}
 	updateStoriesVisibility();
 }
 
@@ -2888,6 +3329,9 @@ void Widget::stopWidthAnimation() {
 		}
 		if (_chatFilters) {
 			_chatFilters->setVisible(!suggestionsCoverList() && !_openedForum);
+		}
+		if (_quickTabs && _updateScrollGeometryCached) {
+			_updateScrollGeometryCached();
 		}
 	}
 	updateStoriesVisibility();
@@ -3015,6 +3459,9 @@ void Widget::startSlideAnimation(
 		_stories->setToggledHidden(true, false);
 	}
 	_searchControls->hide();
+	if (_quickHeader) {
+		_quickHeader->hide();
+	}
 	if (_subsectionTopBar) {
 		_subsectionTopBar->hide();
 	}
@@ -3026,6 +3473,9 @@ void Widget::startSlideAnimation(
 	}
 	if (_chatFilters) {
 		_chatFilters->hide();
+	}
+	if (_quickTabs) {
+		_quickTabs->hide();
 	}
 	if (_forumTopShadow) {
 		_forumTopShadow->hide();
@@ -3095,6 +3545,8 @@ void Widget::escape(CancelSearchOptions options) {
 			}
 		} else if (controller()->activeChatEntryCurrent().key) {
 			controller()->content()->dialogsCancelled();
+		} else if (_quickFilter.current() != ChatTypeFilter::All) {
+			setQuickFilter(ChatTypeFilter::All);
 		} else if (controller()->isPrimary()) {
 			const auto filters = &session().data().chatsFilters();
 			const auto &list = filters->list();
@@ -4460,12 +4912,14 @@ bool Widget::applySearchState(SearchState state) {
 	if (inChatChanged && _searchState.inChat && _stories) {
 		storiesExplicitCollapse();
 	}
-	if (_chatFilters
+	if ((_chatFilters || _quickTabs)
 		&& (queryEmptyChanged || inChatChanged || communityChanged)) {
-		_chatFilters->setVisible(_searchState.query.isEmpty()
-			&& !_openedForum
-			&& !_searchState.community
-			&& !searchInPeer());
+		if (_chatFilters) {
+			_chatFilters->setVisible(_searchState.query.isEmpty()
+				&& !_openedForum
+				&& !_searchState.community
+				&& !searchInPeer());
+		}
 		updateControlsGeometry();
 	}
 	if (queryEmptyChanged) {
@@ -4777,12 +5231,19 @@ void Widget::updateSearchFromVisibility(bool fast) {
 	if (_subsectionTopBar) {
 		_subsectionTopBar->searchEnableChooseFromUser(true, visible);
 	} else if (changed) {
-		auto additional = QMargins();
-		if (visible) {
-			additional.setRight(_chooseFromUser->width());
-		}
-		_search->setAdditionalMargins(additional);
+		updateSearchMargins();
 	}
+}
+
+void Widget::updateSearchMargins() {
+	auto margins = QMargins();
+	if (_searchIcon) {
+		margins.setLeft(st::fluidaSearchIconSize);
+	}
+	if (_chooseFromUser->toggled()) {
+		margins.setRight(_chooseFromUser->width());
+	}
+	_search->setAdditionalMargins(margins);
 }
 
 void Widget::updateControlsGeometry() {
@@ -4799,13 +5260,23 @@ void Widget::updateControlsGeometry() {
 	const auto narrowRatio = (ratiow < smallw)
 		? ((smallw - ratiow) / float64(smallw - _narrowWidth))
 		: 0.;
+	if (_quickHeader) {
+		const auto show = !_openedForum
+			&& !_openedFolder
+			&& !_openedCommunity
+			&& !_childList
+			&& !narrowRatio;
+		_quickHeader->setGeometry(0, 0, ratiow, st::topBarHeight);
+		_quickHeader->setVisible(show && !_showAnimation);
+		filterAreaTop = show ? st::topBarHeight : 0;
+	}
 
-	auto filterLeft = (controller()->filtersWidth()
-		? st::dialogsFilterSkip
-		: (st::dialogsFilterPadding.x() + _mainMenu.toggle->width()))
-		+ st::dialogsFilterPadding.x();
-	const auto filterRight = st::dialogsFilterSkip
-		+ st::dialogsFilterPadding.x();
+	const auto filterRight = filterAreaTop
+		? st::fluidaSearchInset
+		: st::dialogsFilterSkip + st::dialogsFilterPadding.x();
+	auto filterLeft = controller()->filtersWidth()
+		? filterRight
+		: 2 * st::dialogsFilterPadding.x() + _mainMenu.toggle->width();
 	const auto filterWidth = std::max(ratiow, smallw)
 		- filterLeft
 		- filterRight;
@@ -4825,6 +5296,15 @@ void Widget::updateControlsGeometry() {
 		filterTop,
 		filterWidth,
 		_search->height());
+	if (_searchIcon) {
+		_searchIcon->setGeometryToLeft(
+			0,
+			0,
+			st::dialogsFilter.textMargins.left()
+				+ st::dialogsFilter.placeholderMargins.left()
+				+ st::fluidaSearchIconSize,
+			_search->height());
+	}
 
 	auto mainMenuLeft = anim::interpolate(
 		st::dialogsFilterPadding.x(),
@@ -4869,7 +5349,7 @@ void Widget::updateControlsGeometry() {
 				narrowRatio)
 			: (filterLeft + filterWidth);
 		_stories->setLayoutConstraints(
-			{ storiesLeft, filterTop + added },
+			{ storiesLeft, filterAreaTop + filterTop + added },
 			inFolderTitle ? style::al_left : style::al_right,
 			{ 0, expandedStoriesTop, barw, st::dialogsStoriesFull.height });
 	}
@@ -4959,7 +5439,7 @@ void Widget::updateControlsGeometry() {
 		if (_chatFilters) {
 			_chatFilters->move(0, chatFiltersTop);
 		}
-		const auto scrollTop = chatFiltersTop
+		const auto quickTop = chatFiltersTop
 			+ ((_chatFilters
 				&& _searchState.query.isEmpty()
 				&& !_openedForum
@@ -4967,6 +5447,26 @@ void Widget::updateControlsGeometry() {
 				&& !searchInPeer())
 				? (_chatFilters->height() * (1. - narrowRatio))
 				: 0);
+		auto scrollTop = int(quickTop);
+		if (_quickTabs) {
+			const auto show = !_openedForum
+				&& !_openedFolder
+				&& !_openedCommunity
+				&& !_childList
+				&& !_inner->filterId()
+				&& !_searchState.community
+				&& _searchState.query.isEmpty()
+				&& !searchInPeer()
+				&& !narrowRatio;
+			_quickTabs->setGeometry(0, scrollTop, scrollWidth, st::fluidaTabsHeight);
+			_quickTabs->setVisible(show
+				&& !suggestionsCoverList()
+				&& !_showAnimation
+				&& _widthAnimationCache.isNull());
+			if (show) {
+				scrollTop += st::fluidaTabsHeight;
+			}
+		}
 		const auto tabsSkip = (_suggestions && _suggestions->tabsOnly())
 			? _suggestions->tabsHeight()
 			: 0;
@@ -4981,7 +5481,15 @@ void Widget::updateControlsGeometry() {
 			scrollWidth,
 			scrollHeight);
 		if (_chatsFilterSlideCanvas) {
-			_chatsFilterSlideCanvas->setGeometry(_scroll->geometry());
+			const auto area = _chatsFilterSlideCanvas->geometry();
+			const auto list = _scroll->geometry();
+			if (!_quickTabs) {
+				_chatsFilterSlideCanvas->setGeometry(list);
+			} else if (area != list
+				&& (_quickTabs->isHidden()
+					|| area != list.united(_quickTabs->geometry()))) {
+				_chatsFilterSlideCanvas = nullptr;
+			}
 		}
 		if (scrollHeight != wasScrollHeight) {
 			controller()->floatPlayerAreaUpdated();
@@ -5147,20 +5655,19 @@ void Widget::paintEvent(QPaintEvent *e) {
 	if (r != rect()) {
 		p.setClipRect(r);
 	}
+	if (Ayu::LiquidGlassActive(this)) {
+		p.setCompositionMode(QPainter::CompositionMode_Source);
+		if (_showAnimation) {
+			p.fillRect(r, Qt::transparent);
+			p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+		}
+	}
 	if (_showAnimation) {
 		_showAnimation->paintContents(p);
 		return;
 	}
-	const auto bg = anim::brush(
-		st::dialogsBg,
-		st::dialogsBgOver,
-		_childListShown.current());
-	auto above = QRect(0, 0, width(), _scroll->y());
-	if (above.intersects(r)) {
-		p.fillRect(above.intersected(r), bg);
-	}
 
-	auto belowTop = _scroll->y() + _scroll->height();
+	p.fillRect(r, _inner->currentBg());
 	if (!_widthAnimationCache.isNull()) {
 		const auto suggestionsShown = _suggestions
 			? _suggestions->shownOpacity()
@@ -5172,18 +5679,7 @@ void Widget::paintEvent(QPaintEvent *e) {
 		const auto top = _searchControls->y()
 			+ _searchControls->height()
 			+ suggestionsSkip;
-		const auto aboveBottom = above.y() + above.height();
-		if (top > aboveBottom) {
-			p.fillRect(0, aboveBottom, width(), top - aboveBottom, bg);
-		}
 		p.drawPixmapLeft(0, top, width(), _widthAnimationCache);
-		belowTop = top
-			+ (_widthAnimationCache.height() / style::DevicePixelRatio());
-	}
-
-	auto below = QRect(0, belowTop, width(), height() - belowTop);
-	if (below.intersects(r)) {
-		p.fillRect(below.intersected(r), bg);
 	}
 }
 

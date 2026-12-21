@@ -34,6 +34,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_profile.h"
 
+// AyuGram includes
+#include "ayu/ui/fluida_page.h"
+
+
 namespace Info {
 
 Key::Key(not_null<PeerData*> peer) : _value(peer) {
@@ -542,7 +546,15 @@ void Controller::saveSearchState(not_null<ContentMemento*> memento) {
 void Controller::showSection(
 		std::shared_ptr<Window::SectionMemento> memento,
 		const Window::SectionShow &params) {
-	if (!_widget->showInternal(memento.get(), params)) {
+	if (const auto details = Ayu::Fluida::SettingsDetailsFor(_widget)) {
+		const auto content = details->content().data();
+		const auto parent = parentController();
+		content->checkBeforeClose(crl::guard(content, [=] {
+			parent->showSection(
+				memento,
+				params.withWay(Window::SectionShow::Way::ClearStack));
+		}));
+	} else if (!_widget->showInternal(memento.get(), params)) {
 		AbstractController::showSection(std::move(memento), params);
 	}
 }

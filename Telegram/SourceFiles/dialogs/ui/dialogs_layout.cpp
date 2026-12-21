@@ -54,6 +54,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/features/filters/filters_controller.h"
+#include "ayu/ui/liquid_glass.h"
+#include "ayu/ui/fluida.h"
 #include "styles/style_ayu_icons.h"
 
 
@@ -96,11 +98,13 @@ void PaintRowTopRight(
 		QRect &rectForName,
 		const PaintContext &context,
 		int precomputedWidth = -1) {
-	const auto width = (precomputedWidth >= 0)
+	const auto fluida = (context.st.get() == &st::fluidaDialogRow);
+	const auto &font = fluida ? st::fluidaDialogDateFont : st::dialogsDateFont;
+	const auto width = (!fluida && precomputedWidth >= 0)
 		? precomputedWidth
-		: st::dialogsDateFont->width(text);
+		: font->width(text);
 	rectForName.setWidth(rectForName.width() - width - st::dialogsDateSkip);
-	p.setFont(st::dialogsDateFont);
+	p.setFont(font);
 	p.setPen(context.active
 		? st::dialogsDateFgActive
 		: context.selected
@@ -489,11 +493,6 @@ void PaintRow(
 		&& itemIsEmpty
 		&& itemIsFiltered;
 
-	auto bg = context.active
-		? st::dialogsBgActive
-		: context.selected
-		? st::dialogsBgOver
-		: context.currentBg;
 	auto swipeTranslation = 0.;
 	auto swipeMirrored = false;
 	if (history
@@ -508,7 +507,7 @@ void PaintRow(
 	if (swipeTranslation) {
 		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
-	p.fillRect(geometry, bg);
+	PaintRowBackground(p, geometry, context);
 	if (!(flags & Flag::TopicJumpRipple)) {
 		auto ripple = context.active
 			? st::dialogsRippleBgActive
@@ -1481,6 +1480,36 @@ int CollapsedRowTextBaseline() {
 		+ st::dialogsUnreadFont->ascent;
 }
 
+void PaintRowBackground(
+		QPainter &p,
+		QRect rect,
+		const PaintContext &context) {
+	if (!context.active && !context.selected) {
+		p.fillRect(rect, context.currentBg);
+		return;
+	}
+	const auto color = context.active ? st::dialogsBgActive : st::dialogsBgOver;
+	if (!context.glass && Ayu::Fluida::Enabled()) {
+		p.fillRect(rect, context.currentBg);
+		p.save();
+		auto hq = PainterHighQualityEnabler(p);
+		const auto shape = rect.marginsRemoved(st::fluidaDialogInset);
+		const auto radius = std::min(st::fluidaDialogRadius, shape.height() / 2);
+		p.setPen(Qt::NoPen);
+		p.setBrush(color);
+		p.drawRoundedRect(shape, radius, radius);
+		p.restore();
+	} else if (context.glass) {
+		p.fillRect(rect, context.currentBg);
+		Ayu::PaintGlassSelection(
+			p,
+			rect,
+			Ayu::GlassTint(color->c, context.active ? 210 : 92));
+	} else {
+		p.fillRect(rect, color);
+	}
+}
+
 void PaintCollapsedRow(
 		Painter &p,
 		const BasicRow &row,
@@ -1488,9 +1517,10 @@ void PaintCollapsedRow(
 		const QString &text,
 		int unread,
 		const PaintContext &context) {
-	p.fillRect(
+	PaintRowBackground(
+		p,
 		QRect{ 0, 0, context.width, st::dialogsImportantBarHeight },
-		context.selected ? st::dialogsBgOver : context.currentBg);
+		context);
 
 	row.paintRipple(p, 0, 0, context.width);
 

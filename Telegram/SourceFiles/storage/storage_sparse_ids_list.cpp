@@ -106,7 +106,7 @@ SparseIdsList::AddResult SparseIdsList::addRangeItemsAndCountNew(
 }
 
 template <typename Range>
-void SparseIdsList::addRange(
+SparseIdsSliceUpdate SparseIdsList::addRange(
 		const Range &messages,
 		MsgRange noSkipRange,
 		std::optional<int> count,
@@ -140,27 +140,45 @@ void SparseIdsList::addRange(
 		accumulate_max(*_count, int(update.messages->size()));
 	}
 	update.count = _count;
-	_sliceUpdated.fire(std::move(update));
+	return update;
 }
 
 void SparseIdsList::addNew(MsgId messageId) {
-	auto range = { messageId };
-	addRange(range, { messageId, ServerMaxMsgId }, std::nullopt, true);
+	_sliceUpdated.fire(applyNew(messageId));
 }
 
 void SparseIdsList::addExisting(
 		MsgId messageId,
 		MsgRange noSkipRange,
 		bool incrementCount) {
-	auto range = { messageId };
-	addRange(range, noSkipRange, std::nullopt, incrementCount);
+	_sliceUpdated.fire(applyExisting(messageId, noSkipRange, incrementCount));
 }
 
 void SparseIdsList::addSlice(
 		std::vector<MsgId> &&messageIds,
 		MsgRange noSkipRange,
 		std::optional<int> count) {
-	addRange(messageIds, noSkipRange, count);
+	_sliceUpdated.fire(applySlice(messageIds, noSkipRange, count));
+}
+
+SparseIdsSliceUpdate SparseIdsList::applyNew(MsgId messageId) {
+	auto range = { messageId };
+	return addRange(range, { messageId, ServerMaxMsgId }, std::nullopt, true);
+}
+
+SparseIdsSliceUpdate SparseIdsList::applyExisting(
+		MsgId messageId,
+		MsgRange noSkipRange,
+		bool incrementCount) {
+	auto range = { messageId };
+	return addRange(range, noSkipRange, std::nullopt, incrementCount);
+}
+
+SparseIdsSliceUpdate SparseIdsList::applySlice(
+		const std::vector<MsgId> &messageIds,
+		MsgRange noSkipRange,
+		std::optional<int> count) {
+	return addRange(messageIds, noSkipRange, count);
 }
 
 void SparseIdsList::removeOne(MsgId messageId, bool onlyMatched) {

@@ -158,12 +158,18 @@ private:
 	[[nodiscard]] bool voiceSendRefused();
 
 	void stop(bool send);
-	void stopRecording(StopType type, bool ttlBeforeHide = false);
+	[[nodiscard]] Ui::RecordingSnapshot recordingSnapshot() const;
+	void stopRecording(
+		StopType type,
+		bool ttlBeforeHide = false,
+		Ui::RecordingSnapshot snapshot = {});
 	void visibilityAnimate(bool show, Fn<void()> &&callback);
 
 	void drawDuration(QPainter &p);
 	void drawRedCircle(QPainter &p);
 	void drawMessage(QPainter &p, float64 recordActive);
+	[[nodiscard]] QRect levelsGeometry() const;
+	void drawLevels(QPainter &p) const;
 
 	void startRedCircleAnimation();
 	void installListenStateFilter();
@@ -231,6 +237,8 @@ private:
 	QRect _redCircleRect;
 	QRect _durationRect;
 	QRect _messageRect;
+	QRect _levelsRect;
+	std::array<quint16, 96> _levels = {};
 
 	Ui::Text::String _message;
 

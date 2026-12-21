@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/sandbox.h"
+#include "core/version.h"
 #include "lang/lang_keys.h"
 #include "platform/win/windows_app_user_model_id.h"
 #include "platform/win/windows_taskbar_buttons.h"
@@ -167,7 +168,9 @@ void WindowsIntegration::refreshCustomJumpList() {
 		Tray::GhostJumpListIconPath());
 	AddJumpListItem(
 		collection.get(),
-		tr::lng_quit_from_tray(tr::now),
+		tr::lng_quit_from_tray(tr::now).replace(
+			u"Telegram"_q,
+			AppDisplayName.utf16()),
 		u"-quit"_q,
 		Tray::QuitJumpListIconPath());
 

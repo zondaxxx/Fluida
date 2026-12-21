@@ -122,14 +122,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "styles/style_ayu_icons.h"
+#include "ui/effects/animation_value_f.h"
+#include "ui/power_saving.h"
+#include <QtGui/QPainterPath>
 
 
 namespace Dialogs {
 namespace {
 
 constexpr auto kFreezeTimeout = 2 * crl::time(1000);
+constexpr auto kUserpicTrimDelay = crl::time(800);
+constexpr auto kActiveRowPulseDuration = crl::time(420);
 constexpr auto kHashtagResultsLimit = 5;
 constexpr auto kStartReorderThreshold = 30;
 constexpr auto kStartDragToFilterThresholdX = kStartReorderThreshold;
@@ -139,6 +146,72 @@ constexpr auto kPreviewPostsLimit = 3;
 
 [[nodiscard]] uint64 RowsCacheKey(Entry *entry) {
 	return uint64(reinterpret_cast<quintptr>(entry));
+}
+
+[[nodiscard]] bool ActiveRowPulseEnabled() {
+	return Ayu::Fluida::Enabled()
+		&& !anim::Disabled()
+		&& !PowerSaving::On(PowerSaving::kAnimations)
+		&& !PowerSaving::On(PowerSaving::kChatEffects);
+}
+
+void PaintActiveRowPulse(
+		QPainter &p,
+		const Ui::PaintContext &context,
+		bool forum,
+		float64 progress) {
+	const auto &row = *context.st;
+	const auto size = row.photoSize;
+	const auto photo = QRectF(style::rtlrect(
+		row.padding.left(),
+		row.padding.top(),
+		size,
+		size,
+		context.width));
+	const auto radius = std::min(
+		AyuUserpic::ComputeRadiusF(size),
+		forum ? size * Ui::ForumUserpicRadiusMultiplier() : size / 2.);
+	const auto line = st::lineWidth;
+	const auto gap = st::dialogsStoriesFull.lineTwice / 2. + line * 1.5;
+	const auto reach = row.padding.top() - st::fluidaDialogInset.top();
+	const auto spread = anim::easeOutBack(1., progress);
+	const auto lift = anim::interpolateF(gap, reach * .68, spread);
+	const auto arcRadius = radius + lift;
+	const auto left = photo.left() + radius;
+	const auto right = photo.right() - radius;
+	const auto y = photo.top() + radius;
+	const auto arc = [&](float64 x) {
+		return QRectF(
+			x - arcRadius,
+			y - arcRadius,
+			arcRadius * 2.,
+			arcRadius * 2.);
+	};
+	const auto angle = 20. + 44. * progress * progress;
+	auto path = QPainterPath();
+	path.arcMoveTo(arc(left), 180. - angle);
+	path.arcTo(arc(left), 180. - angle, angle - 90.);
+	path.arcTo(arc(right), 90., angle - 90.);
+
+	p.save();
+	auto hq = PainterHighQualityEnabler(p);
+	const auto ink = st::dialogsNameFgActive->c;
+	const auto fade = std::min(1., progress * 7.) * (1. - progress);
+	p.setOpacity(p.opacity() * fade);
+	p.setPen(QPen(ink, line * (1.7 - progress), Qt::SolidLine, Qt::RoundCap));
+	p.setBrush(Qt::NoBrush);
+	p.drawPath(path);
+	p.setPen(Qt::NoPen);
+	p.setBrush(ink);
+	const auto burst = anim::easeOutCubic(1., progress);
+	const auto distance = radius + anim::interpolateF(gap, reach, burst);
+	const auto bearing = anim::interpolateF(1.05, .4, burst);
+	const auto dx = std::cos(bearing) * distance;
+	const auto dy = std::sin(bearing) * distance;
+	const auto dot = line * (1.8 - progress);
+	p.drawEllipse(QPointF(left - dx, y - dy), dot, dot);
+	p.drawEllipse(QPointF(right + dx, y - dy), dot, dot);
+	p.restore();
 }
 
 [[nodiscard]] InnerWidget::ChatsFilterTagsKey SerializeFilterTagsKey(
@@ -256,6 +329,21 @@ constexpr auto kPreviewPostsLimit = 3;
 	result->show();
 	result->resizeToWidth(parent->width());
 	return result;
+}
+
+[[nodiscard]] bool InCategory(Key key, ChatTypeFilter filter) {
+	const auto history = key.history();
+	if (!history) {
+		return false;
+	}
+	const auto peer = history->peer;
+	switch (filter) {
+	case ChatTypeFilter::All: return true;
+	case ChatTypeFilter::Private: return peer->isUser();
+	case ChatTypeFilter::Groups: return peer->isChat() || peer->isMegagroup();
+	case ChatTypeFilter::Channels: return peer->isBroadcast();
+	}
+	Unexpected("Chat category.");
 }
 
 [[nodiscard]] QString ChatTypeFilterLabel(ChatTypeFilter filter) {
@@ -412,6 +500,14 @@ InnerWidget::InnerWidget(
 	session().changes().realtimeHistoryUpdates(
 		Data::HistoryUpdate::Flag::Folder
 	) | rpl::on_next([=](const Data::HistoryUpdate &update) {
+		if (_quickList && InCategory(update.history, _quickFilter)) {
+			const auto key = Key(update.history);
+			const auto shown = session().data().chatsList()->indexed()->contains(key);
+			if (shown != _quickList->contains(key)) {
+				_quickList->updateCategoryRow(key, shown);
+				refresh();
+			}
+		}
 		_removedRowSlide.start(update.history);
 	}, lifetime());
 
@@ -628,7 +724,11 @@ InnerWidget::InnerWidget(
 		const auto repaintId = (_state == WidgetState::Default)
 			? _filterId
 			: 0;
-		if (const auto links = entry->chatListLinks(repaintId)) {
+		if (_quickList && _state == WidgetState::Default) {
+			if (const auto row = _quickList->getRow(entry)) {
+				repaintDialogRow(repaintId, row);
+			}
+		} else if (const auto links = entry->chatListLinks(repaintId)) {
 			repaintDialogRow(repaintId, links->main);
 		}
 		if (session().supportMode()
@@ -662,6 +762,7 @@ InnerWidget::InnerWidget(
 		};
 		update(previous);
 		update(next);
+		animateActiveRow(previous, next);
 	}, lifetime());
 
 	_controller->window().widget()->globalForceClicks(
@@ -1170,6 +1271,21 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		Window::GifPauseReason::Any);
 	auto fullWidth = width();
 	const auto r = e->rect();
+	const auto bg = currentBg();
+	const auto glass = !_savedSublists && Ayu::LiquidGlassActive(this);
+	const auto clearBackground = [&](QRect rect) {
+		p.setCompositionMode(QPainter::CompositionMode_Source);
+		p.fillRect(rect, Qt::transparent);
+		p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+	};
+	if (glass) {
+		clearBackground(r);
+	}
+	if (_rowsScrollCache.scrolling() && _cachedRowsBg != bg.color().rgba()) {
+		_rowsScrollCache.clear();
+		_cachedRows.clear();
+		_cachedRowsBg = bg.color().rgba();
+	}
 	auto dialogsClip = r;
 	const auto ms = crl::now();
 	const auto childListShown = _childListShown.current();
@@ -1179,22 +1295,36 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		.folder = _openedFolder,
 		.forum = _openedForum,
 		.community = communityModeShown() ? _openedCommunity : nullptr,
-		.currentBg = currentBg(),
+		.currentBg = bg,
 		.filter = _filterId,
 		.now = ms,
 		.width = fullWidth,
 		.paused = videoPaused,
 		.narrow = (fullWidth < st::columnMinimalWidthLeft / 2),
 		.insideCommunity = communityModeShown(),
+		.glass = glass,
 	};
 	const auto fillGuard = gsl::finally([&] {
 		// We translate painter down, but it'll be cropped below rect.
 		p.fillRect(rect(), context.currentBg);
 	});
+	const auto wideRow = (Ayu::Fluida::Enabled()
+		&& !context.narrow
+		&& !context.insideCommunity
+		&& _st.get() == &st::defaultDialogRow)
+		? &st::fluidaDialogRow
+		: _st.get();
 	const auto paintRow = [&](
 			not_null<Row*> row,
 			bool selected,
 			bool mayBeActive) {
+		auto &tracked = _userpicRows[row.get()];
+		if (!tracked) {
+			tracked = row.get();
+			if (!_trimUserpicsTimer.isActive()) {
+				_trimUserpicsTimer.callOnce(kUserpicTrimDelay);
+			}
+		}
 		const auto &key = row->key();
 		const auto active = mayBeActive && isRowActive(row, activeEntry);
 		const auto history = key.history();
@@ -1229,7 +1359,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			}
 		}
 
-		context.st = (forum || monoforum) ? &st::forumDialogRow : _st.get();
+		context.st = (forum || monoforum) ? &st::forumDialogRow : wideRow;
 
 		const auto videoUserpic = validateVideoUserpic(row);
 		const auto cacheRatio = style::DevicePixelRatio();
@@ -1355,6 +1485,11 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					if (view) {
 						view->resetLastPaintGeometry();
 					}
+					if (glass) {
+						image.reinterpretAsFormat(
+							QImage::Format_ARGB32_Premultiplied);
+						image.fill(Qt::transparent);
+					}
 					auto q = Painter(&image);
 					q.setInactive(p.inactive());
 					Ui::RowPainter::Paint(q, row, nullptr, context);
@@ -1369,13 +1504,24 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 							row->userpicView())
 						: std::pair<uint64, uint64>();
 					if (!cached.badge.isEmpty()) {
-						q.fillRect(cached.badge, st::dialogsBg);
+						q.setCompositionMode(QPainter::CompositionMode_Source);
+						q.fillRect(cached.badge, bg);
 					}
 					_cachedRows[cacheKey] = std::move(cached);
 				});
 			paintCachedRowOverlays(p, row, cacheKey, context);
 		} else {
 			Ui::RowPainter::Paint(p, row, videoUserpic, context);
+			if (active
+				&& _activeRowPulse.animating()
+				&& !context.quickActionContext
+				&& _state == WidgetState::Default) {
+				PaintActiveRowPulse(
+					p,
+					context,
+					forum || monoforum,
+					_activeRowPulse.value(1.));
+			}
 		}
 		if (context.quickActionContext) {
 			context.quickActionContext = nullptr;
@@ -1435,6 +1581,9 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				if (xadd || yadd) {
 					p.translate(xadd, yadd);
 				}
+				if (glass && reorderingPinned) {
+					clearBackground(QRect(0, 0, fullWidth, row->height()));
+				}
 				paintRow(row, (row->key() == selected), true);
 				if (xadd || yadd) {
 					p.translate(-xadd, -yadd);
@@ -1462,7 +1611,12 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				if (reorderingPinned) {
 					const auto pinnedBottom = shownHeight(promoted + _pinnedRows.size());
 					const auto pinnedTop = shownHeight(promoted);
-					p.fillRect(0, pinnedTop - skippedTop, fullWidth, pinnedBottom - pinnedTop, currentBg());
+					p.fillRect(
+						0,
+						pinnedTop - skippedTop,
+						fullWidth,
+						pinnedBottom - pinnedTop,
+						bg);
 				}
 
 				p.translate(0, top - skippedTop);
@@ -1496,8 +1650,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					p.translate(0, top - reorderingRow->top());
 				}
 			}
-		} else {
-			p.fillRect(dialogsClip, currentBg());
+		} else if (!glass) {
+			p.fillRect(dialogsClip, bg);
 		}
 		if (archiveShift) {
 			const auto transform = p.transform();
@@ -1515,7 +1669,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					0,
 					fullWidth,
 					st::searchedBarHeight,
-					currentBg());
+					bg);
 				if (context.narrow) {
 					icon.paintInCenter(
 						p,
@@ -1592,7 +1746,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		if (_searchTags) {
 			paintSearchTags(p, {
 				.st = &st::forumTopicRow,
-				.currentBg = currentBg(),
+				.currentBg = bg,
 				.now = ms,
 				.width = fullWidth,
 				.paused = videoPaused,
@@ -1623,7 +1777,14 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				for (; from < to; ++from) {
 					const auto &result = _hashtagResults[from];
 					bool selected = (from == (isPressed() ? _hashtagPressed : _hashtagSelected));
-					p.fillRect(0, 0, fullWidth, st::mentionHeight, selected ? st::mentionBgOver : currentBg());
+					const auto row = QRect(0, 0, fullWidth, st::mentionHeight);
+					p.fillRect(row, (selected && !glass) ? st::mentionBgOver : bg);
+					if (selected && glass) {
+						Ayu::PaintGlassSelection(
+							p,
+							row,
+							Ayu::GlassTint(st::mentionBgOver->c, 92));
+					}
 					result->row.paintRipple(p, 0, 0, fullWidth);
 					const auto &tag = result->tag;
 					if (selected) {
@@ -1677,15 +1838,21 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			}
 		}
 
-		if (!_idSearchResults.empty()) {
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
+		const auto paintSearchBar = [&](const QString &text) {
+			const auto color = glass
+				? Ayu::GlassTint(st::searchedBarBg->c, 130)
+				: st::searchedBarBg->c;
+			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, color);
 			p.setFont(st::searchedBarFont);
 			p.setPen(st::searchedBarFg);
 			p.drawTextLeft(
 				st::searchedBarPosition.x(),
 				st::searchedBarPosition.y(),
 				width(),
-				tr::ayu_SearchByIDResults(tr::now));
+				text);
+		};
+		if (!_idSearchResults.empty()) {
+			paintSearchBar(tr::ayu_SearchByIDResults(tr::now));
 			p.translate(0, st::searchedBarHeight);
 
 			auto skip = idSearchOffset();
@@ -1710,12 +1877,13 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 
 					paintPeerSearchResult(p, result.get(), {
 						.st = &st::defaultDialogRow,
-						.currentBg = currentBg(),
+						.currentBg = bg,
 						.now = ms,
 						.width = fullWidth,
 						.active = active,
 						.selected = selected,
 						.paused = videoPaused,
+						.glass = glass,
 					});
 					p.translate(0, st::dialogsRowHeight);
 				}
@@ -1726,10 +1894,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		}
 
 		if (!_peerSearchResults.empty()) {
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
-			p.setFont(st::searchedBarFont);
-			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), tr::lng_search_global_results(tr::now));
+			paintSearchBar(tr::lng_search_global_results(tr::now));
 			p.translate(0, st::searchedBarHeight);
 
 			auto skip = peerSearchOffset();
@@ -1774,12 +1939,13 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 							? &result->sponsored->button
 							: nullptr),
 						.st = &st::defaultDialogRow,
-						.currentBg = currentBg(),
+						.currentBg = bg,
 						.now = ms,
 						.width = fullWidth,
 						.active = active,
 						.selected = selected,
 						.paused = videoPaused,
+						.glass = glass,
 					});
 					p.translate(0, st::dialogsRowHeight);
 				}
@@ -1792,21 +1958,13 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		const auto showUnreadInSearchResults = uniqueSearchResults();
 		if (_idSearchResults.empty() && _previewResults.empty() && _searchResults.empty()) {
 			if (_loadingAnimation) {
-				const auto text = tr::lng_contacts_loading(tr::now);
-				p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
-				p.setFont(st::searchedBarFont);
-				p.setPen(st::searchedBarFg);
-				p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), text);
+				paintSearchBar(tr::lng_contacts_loading(tr::now));
 				p.translate(0, st::searchedBarHeight);
 			}
 			return;
 		}
 		if (!_previewResults.empty()) {
-			const auto text = tr::lng_search_tab_public_posts(tr::now);
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
-			p.setFont(st::searchedBarFont);
-			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), text);
+			paintSearchBar(tr::lng_search_tab_public_posts(tr::now));
 			const auto moreFont = (_selectedMorePosts || _pressedMorePosts)
 				? st::searchedBarFont->underline()
 				: st::searchedBarFont;
@@ -1848,7 +2006,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						.st = _st,
 						.folder = _openedFolder,
 						.forum = _openedForum,
-						.currentBg = currentBg(),
+						.currentBg = bg,
 						.filter = _filterId,
 						.now = ms,
 						.searchLowerText = QStringView(searchLowerText),
@@ -1859,6 +2017,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						.search = true,
 						.narrow = (fullWidth < st::columnMinimalWidthLeft / 2),
 						.displayUnreadInfo = showUnreadInSearchResults,
+						.glass = glass,
 					});
 					p.translate(0, _st->height);
 				}
@@ -1885,10 +2044,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			const auto searchLowerText = (_searchHashOrCashtag == HashOrCashtag::None)
 				? _searchState.query.toLower()
 				: QString();
-			p.fillRect(0, 0, fullWidth, st::searchedBarHeight, st::searchedBarBg);
-			p.setFont(st::searchedBarFont);
-			p.setPen(st::searchedBarFg);
-			p.drawTextLeft(st::searchedBarPosition.x(), st::searchedBarPosition.y(), width(), text);
+			paintSearchBar(text);
 			const auto filterOver = _selectedChatTypeFilter
 				|| _pressedChatTypeFilter;
 			const auto filterFont = filterOver
@@ -1935,7 +2091,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						.st = _st,
 						.folder = _openedFolder,
 						.forum = _openedForum,
-						.currentBg = currentBg(),
+						.currentBg = bg,
 						.filter = _filterId,
 						.now = ms,
 						.searchLowerText = QStringView(searchLowerText),
@@ -1946,6 +2102,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						.search = true,
 						.narrow = (fullWidth < st::columnMinimalWidthLeft / 2),
 						.displayUnreadInfo = showUnreadInSearchResults,
+						.glass = glass,
 					});
 					p.translate(0, _st->height);
 				}
@@ -2069,6 +2226,7 @@ void InnerWidget::paintCollapsedRow(
 		.width = fullWidth,
 		.selected = selected,
 		.narrow = (fullWidth < st::columnMinimalWidthLeft / 2),
+		.glass = !_savedSublists && Ayu::LiquidGlassActive(this),
 	});
 }
 
@@ -2090,6 +2248,56 @@ bool InnerWidget::isRowActive(
 	return false;
 }
 
+void InnerWidget::animateActiveRow(
+		const RowDescriptor &previous,
+		const RowDescriptor &next) {
+	if (previous.key == next.key) {
+		return;
+	}
+	_activeRowPulse.stop();
+	const auto history = next.key.owningHistory();
+	if (!history
+		|| _state != WidgetState::Default
+		|| _st.get() != &st::defaultDialogRow
+		|| communityModeShown()
+		|| !isVisible()
+		|| !ActiveRowPulseEnabled()) {
+		return;
+	}
+	const auto row = _shownList->getRow(Key(history));
+	if (!row || !isRowActive(row, next) || isRowActive(row, previous)) {
+		return;
+	}
+	const auto visible = [=](not_null<Row*> row) {
+		const auto top = defaultRowTop(row);
+		return (!_skipTopDialog || row->index())
+			&& top < _visibleBottom
+			&& top + row->height() > _visibleTop;
+	};
+	if (!visible(row)) {
+		return;
+	}
+	_activeRowPulse.start([=, weak = base::make_weak(row)] {
+		const auto current = weak.get();
+		if (!current
+			|| !isVisible()
+			|| _state != WidgetState::Default
+			|| _shownList->getRow(current->key()) != current
+			|| !visible(current)) {
+			_activeRowPulse.stop();
+			return;
+		}
+		rtlupdate(
+			0,
+			defaultRowTop(current),
+			st::fluidaDialogRow.nameLeft,
+			st::dialogsRowHeight / 2);
+		if (!ActiveRowPulseEnabled()) {
+			_activeRowPulse.stop();
+		}
+	}, 0., 1., kActiveRowPulseDuration);
+}
+
 bool InnerWidget::isSearchResultActive(
 		not_null<FakeRow*> result,
 		const RowDescriptor &entry) const {
@@ -2107,13 +2315,7 @@ void InnerWidget::paintPeerSearchResult(
 		not_null<const PeerSearchResult*> result,
 		const Ui::PaintContext &context) {
 	QRect fullRect(0, 0, context.width, st::dialogsRowHeight);
-	p.fillRect(
-		fullRect,
-		(context.active
-			? st::dialogsBgActive
-			: context.selected
-			? st::dialogsBgOver
-			: currentBg()));
+	Ui::PaintRowBackground(p, fullRect, context);
 	if (!context.active) {
 		result->row.paintRipple(p, 0, 0, context.width);
 	}
@@ -2241,10 +2443,14 @@ void InnerWidget::paintPeerSearchResult(
 }
 
 QBrush InnerWidget::currentBg() const {
-	return anim::brush(
+	auto bg = anim::brush(
 		st::dialogsBg,
 		st::dialogsBgOver,
 		_childListShown.current().shown);
+	if (!_savedSublists && Ayu::LiquidGlassActive(this)) {
+		bg.setColor(Ayu::GlassTint(bg.color(), 88));
+	}
+	return bg;
 }
 
 void InnerWidget::paintSearchTags(
@@ -2253,7 +2459,7 @@ void InnerWidget::paintSearchTags(
 	Expects(_searchTags != nullptr);
 
 	const auto height = _searchTags->height();
-	p.fillRect(0, 0, width(), height, currentBg());
+	p.fillRect(0, 0, width(), height, context.currentBg);
 	const auto top = st::dialogsSearchTagBottom / 2;
 	const auto position = QPoint(_searchTagsLeft, top);
 	_searchTags->paint(p, position, context.now, context.paused);
@@ -3599,6 +3805,9 @@ void InnerWidget::prepareRemovedRowSlide(not_null<Row*> row) {
 void InnerWidget::dialogRowReplaced(
 		Row *oldRow,
 		Row *newRow) {
+	if (_qdragging && _qdragging == oldRow) {
+		_qdragging = newRow;
+	}
 	if (oldRow && !newRow) {
 		prepareRemovedRowSlide(oldRow);
 	}
@@ -3659,6 +3868,9 @@ void InnerWidget::handleChatListEntryRefreshes() {
 	) | rpl::filter([=](const Event &event) {
 		if (event.filterId != _filterId) {
 			return false;
+		} else if (_quickList) {
+			return _quickList->contains(event.key)
+				|| InCategory(event.key, _quickFilter);
 		} else if (const auto topic = event.key.topic()) {
 			return (topic->forum() == _openedForum);
 		} else if (const auto sublist = event.key.sublist()) {
@@ -3676,7 +3888,23 @@ void InnerWidget::handleChatListEntryRefreshes() {
 				: nullptr;
 			return !info || !info->collapsedInDialogs();
 		}
-	}) | rpl::on_next([=](const Event &event) {
+	}) | rpl::on_next([=](Event event) {
+		if (_quickList) {
+			const auto key = event.key;
+			const auto before = _quickList->getRow(key);
+			const auto from = before ? before->top() : -1;
+			const auto include = InCategory(key, _quickFilter)
+				&& session().data().chatsList()->indexed()->contains(key);
+			if (!before && !include) {
+				return;
+			}
+			_quickList->updateCategoryRow(key, include);
+			const auto after = _quickList->getRow(key);
+			event.existenceChanged = (from < 0) || !after;
+			event.moved = event.existenceChanged
+				? PositionChange()
+				: PositionChange{ from, after->top(), after->height() };
+		}
 		if (event.moved.from != event.moved.to) {
 			_listViews->moved();
 		}
@@ -3933,6 +4161,9 @@ void InnerWidget::enterEventHook(QEnterEvent *e) {
 }
 
 Row *InnerWidget::shownRowByKey(Key key) {
+	if (_quickList) {
+		return _quickList->getRow(key);
+	}
 	const auto entry = key.entry();
 	if (_savedSublists) {
 		const auto sublist = entry->asSublist();
@@ -4088,19 +4319,22 @@ void InnerWidget::paintAnimatedPreview(
 		return;
 	}
 	if (cached.band.size() != size) {
-		cached.band = QImage(size, QImage::Format_RGB32);
+		cached.band = QImage(size, QImage::Format_ARGB32_Premultiplied);
 		cached.band.setDevicePixelRatio(ratio);
 		cached.bandDirty = true;
 	}
 	if (cached.bandDirty) {
 		cached.bandDirty = false;
-		cached.band.fill(st::dialogsBg->c);
+		cached.band.fill(context.currentBg->color());
 		auto q = Painter(&cached.band);
 		q.setInactive(p.inactive());
 		q.translate(-geometry.topLeft());
 		view->paint(q, geometry, context);
 	}
+	const auto mode = p.compositionMode();
+	p.setCompositionMode(QPainter::CompositionMode_Source);
 	p.drawImage(geometry.topLeft(), cached.band);
+	p.setCompositionMode(mode);
 }
 
 void InnerWidget::updateSelectedRow(Key key) {
@@ -4164,6 +4398,20 @@ void InnerWidget::updateSelectedRow(Key key) {
 }
 
 void InnerWidget::refreshShownList() {
+	const auto previous = std::move(_quickList);
+	if (!_savedSublists
+		&& !_openedForum
+		&& !_openedCommunity
+		&& !_openedFolder
+		&& !_filterId
+		&& _quickFilter != ChatTypeFilter::All) {
+		_quickList = std::make_unique<IndexedList>(SortMode::Date);
+		for (const auto &row : *session().data().chatsList()->indexed()) {
+			if (InCategory(row->key(), _quickFilter)) {
+				_quickList->updateCategoryRow(row->key(), true);
+			}
+		}
+	}
 	const auto list = _savedSublists
 		? _savedSublists->chatsList()->indexed()
 		: _openedForum
@@ -4172,12 +4420,20 @@ void InnerWidget::refreshShownList() {
 		? _openedCommunity->chatsList()->indexed()
 		: _filterId
 		? session().data().chatsFilters().chatsList(_filterId)->indexed()
+		: _quickList
+		? not_null<IndexedList*>(_quickList.get())
 		: session().data().chatsList(_openedFolder)->indexed();
 	if (_shownList != list) {
+		if (previous) {
+			clearSelection();
+			stopReorderPinned();
+			_qdragging = nullptr;
+		}
 		clearPressed();
 		_shownList->unfreeze();
 		_shownList = list;
 		_shownList->updateHeights(_narrowRatio);
+		_trimUserpicsTimer.callOnce(kUserpicTrimDelay);
 		_activeSubItemsRow = nullptr;
 		_listViews->moved();
 	}
@@ -4895,6 +5151,7 @@ void InnerWidget::appendToFiltered(Key key) {
 }
 
 InnerWidget::~InnerWidget() {
+	trimUserpics(true);
 	_listViews->setShown(false);
 	unfreezeShownList(false);
 	session().data().stories().decrementPreloadingMainSources();
@@ -5138,6 +5395,7 @@ void InnerWidget::visibleTopBottomUpdated(
 	if (_visibleTop != visibleTop || _visibleBottom != visibleBottom) {
 		if (_state == WidgetState::Default) {
 			_rowsScrollCache.markScrolling();
+			_trimUserpicsTimer.callOnce(kUserpicTrimDelay);
 		}
 		_listViews->moved();
 	}
@@ -5520,6 +5778,10 @@ void InnerWidget::refreshEmpty() {
 		? ((_communityViewable.empty() && !_communityRequestableCount)
 			? EmptyState::Loading
 			: EmptyState::None)
+		: _quickList
+		? (data->chatsList()->loaded()
+			? EmptyState::EmptyCategory
+			: EmptyState::Loading)
 		: (!_filterId && data->contactsLoaded().current())
 		? EmptyState::NoContacts
 		: (_filterId > 0) && data->chatsList()->loaded()
@@ -5547,7 +5809,7 @@ void InnerWidget::refreshEmpty() {
 	_emptyState = state;
 	auto phrase = (state == EmptyState::NoContacts)
 		? tr::lng_no_chats()
-		: (state == EmptyState::EmptyFolder)
+		: (state == EmptyState::EmptyFolder || state == EmptyState::EmptyCategory)
 		? tr::lng_no_chats_filter()
 		: (state == EmptyState::EmptyForum)
 		? tr::lng_forum_no_topics()
@@ -6126,6 +6388,64 @@ void InnerWidget::scrollToDefaultSelected() {
 	}
 }
 
+void InnerWidget::preloadUserpics() {
+	const auto height = _visibleBottom - _visibleTop;
+	if (height <= 0 || communityModeShown()) {
+		return;
+	}
+	const auto skip = dialogsOffset();
+	const auto from = _visibleTop - height - skip;
+	const auto till = _visibleBottom + height - skip;
+	const auto &list = _shownList->all();
+	for (auto i = list.findByY(from), e = list.cend(); i != e; ++i) {
+		const auto row = (*i).get();
+		if (row->top() >= till) {
+			break;
+		}
+		const auto history = row->history();
+		if (!history || !history->peer->hasUserpic()) {
+			continue;
+		}
+		auto &tracked = _userpicRows[row];
+		if (!tracked) {
+			tracked = row;
+		}
+		auto &view = row->userpicView();
+		if (!view.cloud) {
+			[[maybe_unused]] const auto image
+				= history->peer->userpicCloudImage(view);
+		}
+	}
+}
+
+void InnerWidget::trimUserpics(bool all) {
+	const auto height = _visibleBottom - _visibleTop;
+	if (!all && (height <= 0
+		|| _state != WidgetState::Default
+		|| communityModeShown())) {
+		return;
+	}
+	const auto margin = height * PreloadHeightsCount;
+	std::erase_if(_userpicRows, [&](const auto &entry) {
+		const auto row = entry.second.get();
+		if (!row) {
+			return true;
+		}
+		if (!all && _shownList->getRow(row->key()) == row) {
+			const auto top = defaultRowTop(row);
+			if (top < _visibleBottom + margin
+				&& top + row->height() > _visibleTop - margin) {
+				return false;
+			}
+		}
+		// Other windows can still be painting the same session-owned row.
+		if (weak_ptrs_count(row) == 1) {
+			row->userpicView() = {};
+		}
+		return true;
+	});
+}
+
 void InnerWidget::preloadRowsData() {
 	if (!parentWidget()) {
 		return;
@@ -6134,6 +6454,7 @@ void InnerWidget::preloadRowsData() {
 	auto yFrom = _visibleTop;
 	auto yTo = _visibleTop + (_visibleBottom - _visibleTop) * (PreloadHeightsCount + 1);
 	if (_state == WidgetState::Default) {
+		preloadUserpics();
 		auto otherStart = _shownList->size() * _st->height;
 		if (yFrom < otherStart) {
 			for (auto i = _shownList->findByY(yFrom), end = _shownList->cend()
@@ -6230,6 +6551,19 @@ void InnerWidget::refreshListViews() {
 		&& !_narrowRatio
 		&& !_controller->activeChatCurrent()
 		&& _controller->widget()->countingReads());
+}
+
+void InnerWidget::switchToQuickFilter(ChatTypeFilter filter) {
+	if (_quickFilter == filter) {
+		return;
+	}
+	clearSelection();
+	stopReorderPinned();
+	_quickFilter = filter;
+	refreshShownList();
+	refreshWithCollapsedRows(true);
+	refreshEmpty();
+	jumpToTop();
 }
 
 void InnerWidget::switchToFilter(FilterId filterId) {
@@ -6756,11 +7090,27 @@ void InnerWidget::repaintDialogRowCornerStatus(not_null<History*> history) {
 			st::defaultDialogRow.padding.left(),
 			st::defaultDialogRow.padding.top()
 		);
+	auto repaint = updateRect.united(ttlUpdateRect);
+	if (Ayu::Fluida::Enabled()) {
+		const auto &row = st::fluidaDialogRow;
+		const auto offset = QPoint(row.padding.left(), row.padding.top());
+		repaint = repaint.united(AyuUserpic::OnlineBadgeRect(
+			row.photoSize,
+			size,
+			stroke
+		).marginsAdded(
+			{ stroke, stroke, stroke, stroke }
+		).translated(offset));
+		if (history->peer->messagesTTL()) {
+			repaint = repaint.united(
+				Dialogs::CornerBadgeTTLRect(row.photoSize).translated(offset));
+		}
+	}
 	updateDialogRow(
 		RowDescriptor(
 			history,
 			FullMsgId()),
-		updateRect.united(ttlUpdateRect),
+		repaint,
 		UpdateRowSection::Default | UpdateRowSection::Filtered);
 }
 

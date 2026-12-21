@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
+#include "base/platform/base_platform_info.h"
 #include "base/qt_signal_producer.h"
 #include "boxes/about_box.h"
 #include "boxes/contacts_box.h"
@@ -20,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/update_channel.h"
+#include "core/version.h"
 #include "data/data_changes.h"
 #include "data/data_document_media.h"
 #include "data/data_folder.h"
@@ -88,6 +90,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/fluida_page.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
@@ -100,6 +104,25 @@ namespace Window {
 namespace {
 
 constexpr auto kPlayStatusLimit = 12;
+
+bool SwitchNightMode(bool night) {
+	if (night == Theme::IsNightMode()
+		|| Theme::AreTestingTheme()
+		|| Theme::Background()->editingTheme()
+		|| !Theme::Background()->nightModeChangeAllowed()) {
+		return false;
+	}
+	if (Ayu::Fluida::Enabled()) {
+		if (!Ayu::Fluida::SwitchLightMode(night)) {
+			LOG(("Fluida: could not switch the appearance from the main menu."));
+			return false;
+		}
+	} else {
+		Theme::ToggleNightMode();
+		Theme::KeepApplied();
+	}
+	return true;
+}
 
 [[nodiscard]] bool CanCheckSpecialEvent() {
 	static const auto result = [] {
@@ -115,10 +138,30 @@ constexpr auto kPlayStatusLimit = 12;
 		|| (now.month() == 1 && now.day() == 1);
 }
 
+[[nodiscard]] bool HasNavigation(not_null<SessionController*> controller) {
+	return Ayu::Fluida::Enabled() && controller->filtersWidth() > 0;
+}
+
+[[nodiscard]] rpl::producer<bool> NavigationValue(
+		not_null<SessionController*> controller) {
+	return rpl::single(rpl::empty) | rpl::then(
+		controller->filtersMenuChanged()
+	) | rpl::map([=] {
+		return HasNavigation(controller);
+	}) | rpl::distinct_until_changed();
+}
+
 [[nodiscard]] rpl::producer<TextWithEntities> SetStatusLabel(
-		not_null<Main::Session*> session) {
-	return tr::ayu_AyuPreferences() | rpl::map([](const QString &text) {
-		return tr::link(text);
+		not_null<SessionController*> controller) {
+	return rpl::combine(
+		NavigationValue(controller),
+		tr::lng_premium_double_limits_subtitle_accounts(),
+		tr::ayu_AyuPreferences()
+	) | rpl::map([](
+			bool navigation,
+			const QString &accounts,
+			const QString &preferences) {
+		return tr::link(navigation ? accounts : preferences);
 	});
 }
 
@@ -318,7 +361,7 @@ MainMenu::MainMenu(
 	_controller->session().user(),
 	st::mainMenuUserpic)
 , _toggleAccounts(this, &controller->session().account())
-, _setEmojiStatus(this, SetStatusLabel(&controller->session()))
+, _setEmojiStatus(this, SetStatusLabel(controller))
 , _emojiStatusPanel(std::make_unique<Info::Profile::EmojiStatusPanel>())
 , _badge(std::make_unique<Info::Profile::Badge>(
 	this,
@@ -377,10 +420,17 @@ MainMenu::MainMenu(
 	_nightThemeSwitch.setCallback([this] {
 		Expects(_nightThemeToggle != nullptr);
 
-		const auto nightMode = Window::Theme::IsNightMode();
-		if (_nightThemeToggle->toggled() != nightMode) {
-			Window::Theme::ToggleNightMode();
-			Window::Theme::KeepApplied();
+		const auto weak = base::make_weak(this);
+		const auto night = _nightThemeToggle->toggled();
+		const auto changed = Ayu::Fluida::Enabled()
+			? Ayu::Fluida::ApplyWithReveal(
+				&_controller->window(),
+				_nightThemeToggle.data(),
+				[=] { return SwitchNightMode(night); })
+			: SwitchNightMode(night);
+		if (!changed && weak && _nightThemeToggle
+			&& _nightThemeToggle->toggled() != Theme::IsNightMode()) {
+			_nightThemeSwitches.fire(Theme::IsNightMode());
 		}
 	});
 
@@ -400,7 +450,7 @@ MainMenu::MainMenu(
 	parentResized();
 
 	_telegram->setMarkedText(tr::link(
-		u"AyuGram Desktop"_q,
+		AppDisplayName.utf16(),
 		u"https://ayugram.one"_q));
 	_telegram->setLinksTrusted();
 	// The canary version is too long for the "Version {version}" form.
@@ -642,6 +692,10 @@ void MainMenu::setupUserpicButton() {
 }
 
 void MainMenu::toggleAccounts() {
+	if (HasNavigation(_controller)
+		&& AyuSettings::getInstance().streamerMode()) {
+		return;
+	}
 	auto &settings = Core::App().settings();
 	const auto shown = !settings.mainMenuAccountsShown();
 	settings.setMainMenuAccountsShown(shown);
@@ -661,14 +715,26 @@ void MainMenu::setupAccounts() {
 		closeLayer();
 	}, inner->lifetime());
 
-	_accounts->toggleOn(Core::App().settings().mainMenuAccountsShownValue());
+	_accounts->toggleOn(rpl::combine(
+		Core::App().settings().mainMenuAccountsShownValue(),
+		NavigationValue(_controller),
+		AyuSettings::getInstance().streamerModeValue()
+	) | rpl::map([](bool shown, bool navigation, bool streaming) {
+		return shown && !(navigation && streaming);
+	}));
 	_accounts->finishAnimating();
 
 	_shadow->setDuration(0)->toggleOn(_accounts->shownValue());
 }
 
 void MainMenu::setupAccountsToggle() {
-	_toggleAccounts->show();
+	rpl::combine(
+		NavigationValue(_controller),
+		AyuSettings::getInstance().streamerModeValue()
+	) | rpl::on_next([=](bool navigation, bool streaming) {
+		_toggleAccounts->setVisible(!navigation || !streaming);
+		_setEmojiStatus->setVisible(!navigation || !streaming);
+	}, lifetime());
 	_toggleAccounts->setAcceptBoth();
 	_toggleAccounts->addClickHandler([=](Qt::MouseButton button) {
 		if (button == Qt::LeftButton) {
@@ -679,7 +745,11 @@ void MainMenu::setupAccountsToggle() {
 
 void MainMenu::setupSetEmojiStatus() {
 	_setEmojiStatus->overrideLinkClickHandler([=] {
-		_controller->showSettings(Settings::AyuMain::Id());
+		if (HasNavigation(_controller)) {
+			toggleAccounts();
+		} else {
+			_controller->showSettings(Settings::AyuMain::Id());
+		}
 	});
 }
 
@@ -798,7 +868,11 @@ void MainMenu::setupMenu() {
 			tr::lng_saved_messages(),
 			{ &st::menuIconSavedMessages }
 		)->setClickedCallback([=] {
-			controller->showPeerHistory(controller->session().user());
+			controller->showPeerHistory(
+				controller->session().user(),
+				Ayu::Fluida::Enabled()
+					? SectionShow::Way::Forward
+					: SectionShow::Way::ClearStack);
 		});
 
 		if (settings.showLReadToggleInDrawer()) {
@@ -897,54 +971,56 @@ void MainMenu::setupMenu() {
 			_controller->session().supportTemplates().reload();
 		});
 	}
-	addAction(
-		tr::lng_menu_settings(),
-		{ &st::menuIconSettings }
-	)->setClickedCallback([=] {
+	const auto preferences = _menu->add(
+		object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+			_menu,
+			CreateButtonWithIcon(
+				_menu,
+				tr::lng_menu_settings(),
+				st::mainMenuButton,
+				{ &st::menuIconSettings })));
+	preferences->entity()->setClickedCallback([=] {
 		controller->showSettings();
 	});
+	preferences->toggleOn(
+		NavigationValue(controller) | rpl::map([](bool active) {
+			return !active;
+		}),
+		anim::type::instant);
 
 	if (settings.showNightModeToggleInDrawer()) {
-
-	_nightThemeToggle = addAction(
-		tr::lng_menu_night_mode(),
-		{ &st::menuIconNightMode }
-	)->toggleOn(_nightThemeSwitches.events_starting_with(
-		Window::Theme::IsNightMode()
-	));
-	_nightThemeToggle->toggledChanges(
-	) | rpl::filter([=](bool night) {
-		return (night != Window::Theme::IsNightMode());
-	}) | rpl::on_next([=](bool night) {
-		if (Window::Theme::Background()->editingTheme()) {
-			_nightThemeSwitches.fire(!night);
-			controller->show(Ui::MakeInformBox(
-				tr::lng_theme_editor_cant_change_theme()));
-			return;
-		}
-		const auto weak = base::make_weak(this);
-		const auto toggle = [=] {
-			if (!weak) {
-				Window::Theme::ToggleNightMode();
-				Window::Theme::KeepApplied();
-			} else {
-				_nightThemeSwitch.callOnce(st::mainMenu.itemToggle.duration);
+		_nightThemeToggle = addAction(
+			tr::lng_menu_night_mode(),
+			{ &st::menuIconNightMode }
+		)->toggleOn(rpl::merge(
+			Theme::IsNightModeValue(),
+			_nightThemeSwitches.events()
+		));
+		_nightThemeToggle->toggledChanges(
+		) | rpl::filter([=](bool night) {
+			return (night != Theme::IsNightMode());
+		}) | rpl::on_next([=](bool night) {
+			const auto editing = Theme::Background()->editingTheme().has_value();
+			if (editing || Theme::AreTestingTheme()) {
+				_nightThemeSwitches.fire(!night);
+				if (editing) {
+					controller->show(Ui::MakeInformBox(
+						tr::lng_theme_editor_cant_change_theme()));
+				}
+				return;
 			}
-		};
-		Window::Theme::ToggleNightModeWithConfirmation(
-			&_controller->window(),
-			toggle);
-	}, _nightThemeToggle->lifetime());
-
-	Core::App().settings().systemDarkModeValue(
-	) | rpl::on_next([=](std::optional<bool> darkMode) {
-		const auto darkModeEnabled
-			= Core::App().settings().systemDarkModeEnabled();
-		if (darkModeEnabled && darkMode.has_value()) {
-			_nightThemeSwitches.fire_copy(*darkMode);
-		}
-	}, _nightThemeToggle->lifetime());
-
+			const auto weak = base::make_weak(this);
+			const auto toggle = [=] {
+				if (!weak) {
+					SwitchNightMode(night);
+				} else {
+					_nightThemeSwitch.callOnce(st::mainMenu.itemToggle.duration);
+				}
+			};
+			Theme::ToggleNightModeWithConfirmation(
+				&_controller->window(),
+				toggle);
+		}, _nightThemeToggle->lifetime());
 	}
 
 	if (settings.showGhostToggleInDrawer()) {
@@ -985,7 +1061,9 @@ void MainMenu::resizeEvent(QResizeEvent *e) {
 
 void MainMenu::updateControlsGeometry() {
 	_userpicButton->moveToLeft(
-		st::mainMenuUserpicLeft,
+		(Platform::IsMac() && Ayu::Fluida::Enabled())
+			? (width() - _userpicButton->width()) / 2
+			: st::mainMenuUserpicLeft,
 		st::mainMenuUserpicTop);
 	if (_resetScaleButton) {
 		_resetScaleButton->moveToRight(0, 0);

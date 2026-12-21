@@ -299,7 +299,10 @@ private:
 	};
 	using Lists = std::array<SparseIdsList, kSharedMediaTypeCount>;
 
-	std::map<Key, Lists>::iterator enforceLists(Key key);
+	void fireUpdate(
+		Key key,
+		SharedMediaType type,
+		const SparseIdsSliceUpdate &update);
 
 	std::map<Key, Lists> _lists;
 
@@ -307,8 +310,6 @@ private:
 	rpl::event_stream<SharedMediaRemoveOne> _oneRemoved;
 	rpl::event_stream<SharedMediaRemoveAll> _allRemoved;
 	rpl::event_stream<SharedMediaInvalidateBottom> _bottomInvalidated;
-
-	rpl::lifetime _lifetime;
 
 };
 

@@ -75,12 +75,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "api/api_blocked_peers.h"
 #include "ayu/ayu_settings.h"
+#include "base/timer_rpl.h"
+#include "data/data_folder.h"
 
 
 namespace Main {
 namespace {
 
 constexpr auto kTmpPasswordReserveTime = TimeId(10);
+constexpr auto kInactivePreviewDelay = crl::time(15 * 1000);
+
+void UnloadDialogPreviews(not_null<Dialogs::MainList*> list) {
+	for (const auto row : *list->indexed()) {
+		if (const auto history = row->history()) {
+			history->lastItemDialogsView().unload();
+		}
+	}
+}
 
 [[nodiscard]] QString ValidatedInternalLinksDomain(
 		not_null<const Session*> session) {
@@ -613,6 +624,23 @@ void Session::addWindow(not_null<Window::SessionController*> controller) {
 	_windows.emplace(controller);
 	controller->lifetime().add([=] {
 		_windows.remove(controller);
+		if (!_windows.empty()) {
+			return;
+		}
+		rpl::merge(
+			windowAdded(),
+			base::timer_once(kInactivePreviewDelay)
+		) | rpl::take(1) | rpl::on_next([=] {
+			if (!_windows.empty()
+				|| !domain().started()
+				|| &domain().active() == _account.get()) {
+				return;
+			}
+			UnloadDialogPreviews(data().chatsList());
+			if (const auto archive = data().folderLoaded(Data::Folder::kId)) {
+				UnloadDialogPreviews(archive->chatsList());
+			}
+		}, _lifetime);
 	});
 	updates().addActiveChat(controller->activeChatChanges(
 	) | rpl::map([=](Dialogs::Key chat) {

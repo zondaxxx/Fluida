@@ -54,6 +54,24 @@ infoProfileTopBarPhotoTop: 24px;
 infoProfileTopBarPhotoBgShift: 55px;
 infoProfileTopBarPhotoBgNoActionsShift: 30px;
 infoProfileTopBarPhotoSize: 80px;
+fluidaProfileExtra: 60px;
+fluidaProfilePhotoSize: 94px;
+fluidaProfilePhotoLeft: 26px;
+fluidaProfilePhotoTop: 66px;
+fluidaProfilePhotoBorder: 5px;
+fluidaProfileInset: 8px;
+fluidaProfileRadius: 19px;
+fluidaProfileActionRadius: 17px;
+fluidaProfileBadgeHeight: 24px;
+fluidaProfileBadgePadding: 10px;
+fluidaProfileBadgeFont: font(11px semibold);
+fluidaProfileName: FlatLabel(infoTopBarTitle) {
+	maxHeight: 30px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(21px semibold);
+	}
+}
+fluidaProfileNameShift: 5px;
 infoProfileTopBarLastSeenSkip: point(8px, 1px);
 infoProfileTopBarGiftSize: 20px;
 infoProfileTopBarGiftLeft: point(15px, 13px);

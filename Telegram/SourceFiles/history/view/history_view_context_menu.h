@@ -55,6 +55,9 @@ struct ContextMenuRequest {
 	PointState pointState = PointState();
 };
 
+[[nodiscard]] base::unique_qptr<Ui::PopupMenu> CreateMessageContextMenu(
+	not_null<QWidget*> parent);
+
 base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 	not_null<ListWidget*> list,
 	const ContextMenuRequest &request);

@@ -705,7 +705,7 @@ void writeBackground(const Data::WallPaper &paper, const QImage &image) {
 	file.writeEncrypted(data, SettingsKey);
 }
 
-bool readBackground() {
+bool readBackground(bool customOnly) {
 	FileReadDescriptor bg;
 	auto &backgroundKey = Window::Theme::IsNightMode()
 		? _backgroundKeyNight
@@ -745,7 +745,9 @@ bool readBackground() {
 			return Data::WallPaper::FromLegacyId(legacyId);
 		}
 	}();
-	if (bg.stream.status() != QDataStream::Ok || !paper) {
+	if (bg.stream.status() != QDataStream::Ok
+		|| !paper
+		|| (customOnly && Data::IsThemeWallPaper(*paper))) {
 		return false;
 	}
 
@@ -758,6 +760,9 @@ bool readBackground() {
 		|| (Data::IsLegacy3DefaultWallPaper(*paper) && bg.version < 3000000)
 		|| (Data::IsLegacy4DefaultWallPaper(*paper) && bg.version < 3000000)
 		|| Data::IsDefaultWallPaper(*paper)) {
+		if (customOnly) {
+			return false;
+		}
 		_backgroundCanWrite = false;
 		if (isOldEmptyImage || bg.version < 3000000) {
 			Window::Theme::Background()->set(Data::DefaultWallPaper());
@@ -1383,9 +1388,13 @@ std::vector<Lang::Language> readRecentLanguages() {
 }
 
 Window::Theme::Object ReadThemeContent() {
+	return ReadThemeContent(Window::Theme::IsNightMode());
+}
+
+Window::Theme::Object ReadThemeContent(bool night) {
 	using namespace Window::Theme;
 
-	const auto &themeKey = IsNightMode() ? _themeKeyNight : _themeKeyDay;
+	const auto &themeKey = night ? _themeKeyNight : _themeKeyDay;
 	if (!themeKey) {
 		return Object();
 	}

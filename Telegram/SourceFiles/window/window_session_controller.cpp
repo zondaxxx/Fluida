@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_premium.h"
 #include "apiwrap.h"
 #include "base/options.h"
+#include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/star_gift_craft_box.h"
 #include "calls/group/calls_group_call.h"
@@ -140,12 +141,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/fluida_page.h"
+#include "ui/chat/message_bubble.h"
 
 
 namespace Window {
 namespace {
 
 constexpr auto kCustomThemesInMemory = 5;
+constexpr auto kWarmCustomThemes = 2;
+constexpr auto kCustomThemeImageBudget = 48 * 1024 * 1024;
 constexpr auto kMaxChatEntryHistorySize = 50;
 
 base::options::toggle OptionExternalMediaViewer({
@@ -153,6 +159,25 @@ base::options::toggle OptionExternalMediaViewer({
 	.name = "External media viewer",
 	.description = "Use system media viewer instead of the internal one.",
 });
+
+[[nodiscard]] qint64 ThemeImageBytes(not_null<Ui::ChatTheme*> theme) {
+	const auto &background = theme->background();
+	auto bytes = background.prepared.sizeInBytes()
+		+ background.gradientForFill.sizeInBytes()
+		+ background.giftSymbolFrame.sizeInBytes();
+	if (background.preparedForTiled.cacheKey()
+			!= background.prepared.cacheKey()) {
+		bytes += background.preparedForTiled.sizeInBytes();
+	}
+	const auto pixmapBytes = [](const QPixmap &pixmap) {
+		return qint64(pixmap.width()) * pixmap.height() * pixmap.depth() / 8;
+	};
+	bytes += pixmapBytes(theme->backgroundState({}).now.pixmap);
+	if (const auto pattern = theme->bubblesBackgroundPattern()) {
+		bytes += pixmapBytes(pattern->pixmap);
+	}
+	return bytes;
+}
 
 [[nodiscard]] bool HasSavingRestriction(HistoryItem *item) {
 	return item
@@ -1569,7 +1594,16 @@ void SessionNavigation::showPeerInfo(
 	//	Core::App().settings().setThirdSectionInfoEnabled(true);
 	//	Core::App().saveSettingsDelayed();
 	//}
-	showSection(std::make_shared<Info::Memento>(peer), params);
+	const auto controller = parentController();
+	const auto inSidebar = (this == controller.get())
+		&& Ayu::Fluida::ProfileCardEnabled()
+		&& peer->isUser()
+		&& !peer->isSelf()
+		&& controller->adaptive().isThreeColumn()
+		&& controller->columns().thirdSectionInfoEnabled()
+		&& controller->activeChatCurrent().peer() == peer;
+	showSection(std::make_shared<Info::Memento>(peer),
+		inSidebar ? params.withThirdColumn() : params);
 }
 
 void SessionNavigation::showPeerInfo(
@@ -1852,19 +1886,16 @@ SessionController::SessionController(
 	}, lifetime());
 
 	const auto processFiltersMenu = [this] {
-		if (SessionNavigation::session().data().chatsFilters().has()) {
-			const auto isHorizontal
-				= Core::App().settings().chatFiltersHorizontal()
-					|| !enoughSpaceForFilters();
-			content()->toggleFiltersMenu(isHorizontal);
-			toggleFiltersMenu(!isHorizontal);
-		} else {
-			content()->toggleFiltersMenu(false);
-			toggleFiltersMenu(false);
-		}
+		const auto &filters = SessionNavigation::session().data().chatsFilters();
+		const auto wide = enoughSpaceForFilters();
+		const auto horizontal = !wide || Core::App().settings().chatFiltersHorizontal();
+		content()->toggleFiltersMenu(filters.has() && horizontal);
+		toggleFiltersMenu((filters.has() && !horizontal)
+			|| (wide && Ayu::Fluida::Enabled()));
 	};
 	rpl::merge(
 		enoughSpaceForFiltersValue() | rpl::skip(1) | rpl::to_empty,
+		Ayu::Fluida::Changes(),
 		Core::App().settings().chatFiltersHorizontalChanges() | rpl::to_empty,
 		session->data().chatsFilters().changed()
 	) | rpl::on_next([=] {
@@ -2216,7 +2247,11 @@ void SessionController::setupShortcuts() {
 }
 
 void SessionController::toggleFiltersMenu(bool enabled) {
-	if (!_isPrimary || (!enabled == !_filters)) {
+	if (!_isPrimary
+		|| (!enabled && !_filters)
+		|| (enabled
+			&& _filters
+			&& _filters->hasNavigation() == Ayu::Fluida::Enabled())) {
 		return;
 	} else if (enabled) {
 		_filters = std::make_unique<FiltersMenu>(
@@ -3471,6 +3506,8 @@ void SessionController::showSection(
 		std::shared_ptr<SectionMemento> memento,
 		const SectionShow &params) {
 	if (!params.thirdColumn
+		&& !(isPrimary()
+			&& Ayu::Fluida::PageFor(memento.get()) == Ayu::Fluida::Page::Settings)
 		&& widget()->showSectionInExistingLayer(memento.get(), params)) {
 		return;
 	}
@@ -3539,15 +3576,28 @@ not_null<MainWidget*> SessionController::content() const {
 }
 
 int SessionController::filtersWidth() const {
-	return _filters ? st::windowFiltersWidth : 0;
+	return !_filters
+		? 0
+		: _filters->hasNavigation()
+		? (Platform::IsMac() ? st::fluidaMacSidebarWidth : st::fluidaSidebarWidth)
+		: st::windowFiltersWidth;
 }
 
 bool SessionController::enoughSpaceForFilters() const {
-	return widget()->width() >= widget()->minimumWidth() + st::windowFiltersWidth;
+	if (Platform::IsMac() && isPrimary() && Ayu::Fluida::Enabled()) {
+		return true;
+	}
+	const auto width = Ayu::Fluida::Enabled()
+		? st::fluidaSidebarWidth
+		: st::windowFiltersWidth;
+	return widget()->width() >= widget()->minimumWidth() + width;
 }
 
 rpl::producer<bool> SessionController::enoughSpaceForFiltersValue() const {
-	return widget()->widthValue() | rpl::map([=] {
+	return rpl::merge(
+		widget()->widthValue() | rpl::to_empty,
+		Ayu::Fluida::Changes()
+	) | rpl::map([=] {
 		return enoughSpaceForFilters();
 	}) | rpl::distinct_until_changed();
 }
@@ -3872,14 +3922,24 @@ bool SessionController::chatThemeAlreadyCached(
 
 void SessionController::pushLastUsedChatTheme(
 		const std::shared_ptr<Ui::ChatTheme> &theme) {
-	const auto i = ranges::find(_lastUsedCustomChatThemes, theme);
-	if (i == end(_lastUsedCustomChatThemes)) {
-		if (_lastUsedCustomChatThemes.size() >= kCustomThemesInMemory) {
-			_lastUsedCustomChatThemes.pop_back();
+	auto &recent = _lastUsedCustomChatThemes;
+	const auto i = ranges::find(recent, theme);
+	if (i == end(recent)) {
+		recent.push_front(theme);
+	} else if (i != begin(recent)) {
+		std::rotate(begin(recent), i, i + 1);
+	}
+	if (recent.size() <= kWarmCustomThemes) {
+		return;
+	}
+	auto bytes = qint64(0);
+	for (auto j = 0; j < recent.size(); ++j) {
+		bytes += ThemeImageBytes(recent[j].get());
+		if (j >= kCustomThemesInMemory
+			|| (j >= kWarmCustomThemes && bytes > kCustomThemeImageBudget)) {
+			recent.resize(j);
+			break;
 		}
-		_lastUsedCustomChatThemes.push_front(theme);
-	} else if (i != begin(_lastUsedCustomChatThemes)) {
-		std::rotate(begin(_lastUsedCustomChatThemes), i, i + 1);
 	}
 }
 
@@ -3901,6 +3961,7 @@ void SessionController::setChatStyleTheme(
 
 void SessionController::clearCachedChatThemes() {
 	_customChatThemes.clear();
+	_lastUsedCustomChatThemes.clear();
 }
 
 void SessionController::overridePeerTheme(

@@ -148,12 +148,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "data/data_ai_compose_tones.h"
+#include "styles/style_ayu_styles.h"
 
 
 namespace HistoryView {
 namespace {
 
+constexpr auto kReplyDuration = crl::time(420);
 constexpr auto kSaveDraftTimeout = crl::time(1000);
 constexpr auto kSaveDraftAnywayTimeout = 5 * crl::time(1000);
 constexpr auto kSaveCloudDraftIdleTimeout = 12 * crl::time(1000);
@@ -200,6 +204,156 @@ using ForwardPanel = Controls::ForwardPanel;
 
 namespace Controls {
 const char kOptionMacCmdReplyImmediately[] = "mac-cmd-reply-immediately";
+
+void ReplyAnimation::stop() {
+	_animation.stop();
+	_icon = nullptr;
+}
+
+void ReplyAnimation::start(
+		not_null<Ui::RpWidget*> parent,
+		QRect globalSource,
+		QRect header,
+		Fn<void()> repaint) {
+	stop();
+	if (!Ayu::Fluida::Enabled()
+		|| !parent->isVisible()
+		|| anim::Disabled()
+		|| PowerSaving::On(PowerSaving::kAnimations)
+		|| PowerSaving::On(PowerSaving::kChatEffects)) {
+		return;
+	}
+	const auto source = parent->mapFromGlobal(globalSource);
+	const auto target = style::rtlrect(
+		st::historyReplyIconPosition.x(),
+		st::historyReplyIconPosition.y(),
+		st::historyReplyIcon.width(),
+		st::historyReplyIcon.height(),
+		header.width()).translated(header.topLeft()).center();
+	const auto side = st::historyReplyPreview;
+	const auto from = QPoint(
+		std::clamp(source.right(), side, std::max(side, parent->width() - side)),
+		source.center().y());
+	if (!source.isEmpty() && parent->rect().contains(from)) {
+		_icon = base::make_unique_q<Ui::RpWidget>(parent);
+		const auto raw = _icon.get();
+		raw->setAttribute(Qt::WA_TransparentForMouseEvents);
+		raw->resize(side * 2, side * 2);
+		raw->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(raw);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto t = _animation.value(1.);
+			const auto scale = .68 + .32 * std::sin(M_PI * t);
+			p.setOpacity(std::clamp(std::min(t * 5., (1. - t) * 4.), 0., 1.));
+			p.translate(side, side);
+			p.rotate(-20. * std::sin(M_PI * t));
+			p.scale(scale, scale);
+			p.translate(-side, -side);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::activeButtonBg);
+			p.drawEllipse(QPoint(side, side), side / 2, side / 2);
+			st::historyReplyIcon.paintInCenter(p, raw->rect(), st::activeButtonFg->c);
+		}, raw->lifetime());
+		raw->move(from - QPoint(side, side));
+		raw->show();
+		raw->raise();
+	}
+	_animation.start([=](float64 value) {
+		if (_icon) {
+			const auto t = anim::sineInOut(1., value);
+			const auto arc = std::sin(M_PI * t) * st::historyReplyHeight;
+			_icon->move(
+				anim::interpolate(from.x(), target.x(), t) - side,
+				anim::interpolate(from.y(), target.y(), t) - qRound(arc) - side);
+			_icon->update();
+		}
+		repaint();
+	}, 0., 1., kReplyDuration);
+	_animation.setFinishedCallback([=] {
+		_icon = nullptr;
+	});
+}
+
+void ReplyAnimation::prepare(QPainter &p, QRect header) const {
+	if (!_animation.animating()) {
+		return;
+	}
+	const auto progress = anim::easeOutCubic(1., _animation.value(1.));
+	p.setClipRect(header, Qt::IntersectClip);
+	p.setOpacity(p.opacity() * progress);
+	p.translate(0., st::msgReplyPadding.top() * (1. - progress));
+}
+
+ComposeInsets FieldInsets(bool circular) {
+	if (!circular) {
+		return {};
+	}
+	const auto &settings = AyuSettings::getInstance();
+	return {
+		.outer = st::fluidaComposeInset,
+		.left = st::fluidaComposeInset + (settings.showAttachButtonInMessageField()
+			? 0 : st::fluidaComposeInner),
+		.gap = st::fluidaComposeGap + (settings.showEmojiButtonInMessageField()
+			? 0 : st::fluidaComposeInner),
+	};
+}
+
+void PaintComposeCapsule(
+		QPainter &p,
+		not_null<Window::SessionController*> window,
+		QRect area,
+		QPoint origin,
+		int headerHeight,
+		int sendWidth,
+		bool typing,
+		bool reply) {
+	auto hq = PainterHighQualityEnabler(p);
+	const auto side = st::fluidaComposeInset + st::historySendRight;
+	const auto inset = st::historyAttach.rippleAreaPosition.y();
+	const auto radius = st::historyAttach.rippleAreaSize / 2.;
+	const auto header = QRect(area.x(), area.y(), area.width(), headerHeight);
+	const auto space = sendWidth + st::fluidaComposeGap;
+	const auto capsule = area.adjusted(
+		side + (st::rtl() ? space : 0),
+		headerHeight + inset,
+		-side - (st::rtl() ? 0 : space),
+		-inset);
+	p.save();
+	if (headerHeight) {
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::historyReplyBg);
+		const auto box = reply ? header.adjusted(side, 0, -side, 0) : header;
+		p.drawRoundedRect(box, st::fluidaComposeInner, st::fluidaComposeInner);
+		if (reply) {
+			const auto bar = style::rtlrect(
+				st::historyReplySkip - st::msgReplyBarSkip,
+				(headerHeight - st::historyReplyPreview) / 2,
+				st::msgReplyBarSize.width(),
+				st::historyReplyPreview,
+				header.width()).translated(header.topLeft());
+			p.setBrush(st::activeButtonBg);
+			p.drawRoundedRect(bar, bar.width() / 2., bar.width() / 2.);
+		}
+	}
+	if (Ayu::ChatGlassEnabled()) {
+		const auto spacing = AyuSettings::getInstance().glassSpacing();
+		const auto margins = st::glassComposeInset * (spacing / 50.);
+		Ayu::PaintGlassBar(
+			p,
+			window,
+			capsule.marginsAdded(margins),
+			origin,
+			st::historyComposeAreaBg->c);
+	} else {
+		auto edge = st::activeButtonBg->c;
+		edge.setAlpha(typing ? 155 : 32);
+		p.setPen(QPen(edge, st::lineWidth));
+		p.setBrush(st::historyComposeAreaBg);
+		p.drawRoundedRect(capsule, radius, radius);
+	}
+	p.restore();
+}
+
 } // namespace Controls
 
 const ChatHelpers::PauseReason kDefaultPanelsLevel
@@ -210,6 +364,7 @@ public:
 	FieldHeader(
 		QWidget *parent,
 		std::shared_ptr<ChatHelpers::Show> show,
+		bool paintBackground,
 		Fn<bool()> hasSendText);
 
 	void setHistory(const SetHistoryArgs &args);
@@ -221,6 +376,7 @@ public:
 		SuggestOptions suggest,
 		bool previewEditAllowed = false);
 	void replyToMessage(FullReplyTo id);
+	void animateReply(not_null<Ui::RpWidget*> parent, QRect globalSource);
 	void replyToMessageExternal(FullReplyTo id);
 	void updateForwarding(
 		Data::Thread *thread,
@@ -244,6 +400,7 @@ public:
 		return _replyToExternal.value();
 	}
 	[[nodiscard]] FullReplyTo displayedReplyingToMessage() const;
+	[[nodiscard]] bool showsReply() const;
 	[[nodiscard]] rpl::producer<FullReplyTo> displayedReplyingToMessageValue()
 		const;
 	[[nodiscard]] FullMsgId editMsgId() const;
@@ -303,6 +460,7 @@ private:
 
 	const std::shared_ptr<ChatHelpers::Show> _show;
 	const Fn<bool()> _hasSendText;
+	const bool _paintBackground;
 
 	History *_history = nullptr;
 	MsgId _topicRootId = 0;
@@ -328,6 +486,7 @@ private:
 	Ui::Text::String _shownMessageName;
 	Ui::Text::String _shownMessageText;
 	std::unique_ptr<Ui::SpoilerAnimation> _shownPreviewSpoiler;
+	Controls::ReplyAnimation _replyAnimation;
 	Ui::Animations::Simple _inMediaEditOver;
 	bool _shownMessageHasPreview : 1 = false;
 	bool _inMediaEdit : 1 = false;
@@ -355,10 +514,12 @@ private:
 FieldHeader::FieldHeader(
 	QWidget *parent,
 	std::shared_ptr<ChatHelpers::Show> show,
+	bool paintBackground,
 	Fn<bool()> hasSendText)
 : RpWidget(parent)
 , _show(std::move(show))
 , _hasSendText(std::move(hasSendText))
+, _paintBackground(paintBackground)
 , _forwardPanel(
 	std::make_unique<ForwardPanel>([=] { customEmojiRepaint(); }))
 , _data(&_show->session().data())
@@ -405,8 +566,13 @@ void FieldHeader::init() {
 	) | rpl::on_next([=] {
 		Painter p(this);
 		p.setInactive(_show->paused(Window::GifPauseReason::Any));
-		p.fillRect(rect(), st::historyComposeAreaBg);
+		if (_paintBackground) {
+			p.fillRect(rect(), st::historyComposeAreaBg);
+		}
 
+		if (showsReply()) {
+			_replyAnimation.prepare(p, rect());
+		}
 		const auto position = st::historyReplyIconPosition;
 		if (_suggestOptions) {
 			_suggestOptions->paintIcon(p, 0, 0, width());
@@ -956,6 +1122,13 @@ FullReplyTo FieldHeader::replyingToMessageExternal() const {
 	return _replyToExternal.current();
 }
 
+bool FieldHeader::showsReply() const {
+	return !hasPreview()
+		&& !_suggestOptions
+		&& !isEditingMessage()
+		&& displayedReplyingToMessage().replying();
+}
+
 FullReplyTo FieldHeader::displayedReplyingToMessage() const {
 	const auto reply = replyingToMessage();
 	return reply.replying()
@@ -1052,7 +1225,20 @@ void FieldHeader::cancelSuggestPost() {
 	_suggestOptions = nullptr;
 }
 
+void FieldHeader::animateReply(
+		not_null<Ui::RpWidget*> parent,
+		QRect globalSource) {
+	if (isVisible() && showsReply()) {
+		_replyAnimation.start(
+			parent,
+			globalSource,
+			parent->mapFromGlobal(mapToGlobal(rect())),
+			[=] { update(); });
+	}
+}
+
 void FieldHeader::replyToMessage(FullReplyTo id) {
+	_replyAnimation.stop();
 	id.monoforumPeerId = 0;
 	_replyTo = id;
 }
@@ -1285,6 +1471,7 @@ ComposeControls::ComposeControls(
 , _header(std::make_unique<FieldHeader>(
 	_wrap.get(),
 	_show,
+	&_st != &st::glassComposeControls,
 	[=] { return _field->isVisible() && HasSendText(_field); }))
 , _voiceRecordBar(std::make_unique<VoiceRecordBar>(
 	_wrap.get(),
@@ -2893,6 +3080,21 @@ void ComposeControls::show() {
 }
 
 void ComposeControls::init() {
+	if (&_st == &st::glassComposeControls && _regularWindow) {
+		_send->setCircular(Ayu::Fluida::Enabled());
+		Ayu::Fluida::Changes() | rpl::on_next([=] {
+			_send->setCircular(Ayu::Fluida::Enabled());
+			updateHeight();
+			updateControlsGeometry(_wrap->size());
+			_wrap->update();
+		}, _wrap->lifetime());
+		rpl::merge(
+			_field->focusedChanges(),
+			_hasSendText.changes()
+		) | rpl::on_next([=] {
+			_wrap->update();
+		}, _wrap->lifetime());
+	}
 	if (session().settings().shouldShowStashHint()) {
 		_stashHintManager = std::make_unique<Controls::StashHintManager>(
 			Controls::StashHintDescriptor{
@@ -5236,7 +5438,11 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		&& !_commentsShown->isHidden();
 	const auto giftToUser = _giftToUser
 		&& !_giftToUser->isHidden();
+	const auto insets = Controls::FieldInsets(_send->circular());
 	const auto fieldWidth = size.width()
+		- insets.outer
+		- insets.left
+		- insets.gap
 		- (commentsShown
 			? (_commentsShown->width() + _st.commentsSkip)
 			: 0)
@@ -5291,14 +5497,17 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		}
 	}
 
-	const auto buttonsTop = size.height() - _st.attach.height;
+	const auto bottom = size.height() - insets.outer;
+	const auto buttonsTop = bottom - _st.attach.height;
 
 	auto left = 0;
 	if (commentsShown) {
 		_commentsShown->moveToLeft(left, buttonsTop);
 		left += _commentsShown->width() + _st.commentsSkip;
 	}
-	left += (_attachToggle || _sendAs) ? _st.padding.left() : _st.fieldLeft;
+	left += insets.left + ((attachShown || _sendAs)
+		? _st.padding.left()
+		: _st.fieldLeft);
 	if (_botMenu) {
 		const auto skip = st::historyBotMenuSkip;
 		_botMenu->moveToLeft(left + skip, buttonsTop + skip);
@@ -5316,7 +5525,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		left += _sendAs->width();
 	}
 	const auto fieldHeight = composeFieldHeight();
-	const auto fieldTop = size.height() - _st.padding.bottom() - fieldHeight;
+	const auto fieldTop = bottom - _st.padding.bottom() - fieldHeight;
 	_field->moveToLeft(left, fieldTop);
 	if (_richDraftPreview) {
 		_richDraftPreview->moveToLeft(left, fieldTop);
@@ -5336,9 +5545,9 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		_starsReaction->moveToRight(right, buttonsTop);
 		right += _starsReaction->width() + _st.starsSkip;
 	}
-	right += _st.padding.right();
+	right += _st.padding.right() + insets.outer;
 	_send->moveToRight(right, buttonsTop);
-	right += _send->width();
+	right += _send->width() + insets.gap;
 	if (_editStars) {
 		_editStars->moveToRight(right, buttonsTop);
 		right += _editStars->width();
@@ -5403,10 +5612,10 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	updateExpandButtonGeometry();
 	updateDiscardRichDraftGeometry();
 
-	_voiceRecordBar->resizeToWidth(size.width());
+	_voiceRecordBar->resizeToWidth(size.width() - 2 * insets.outer);
 	_voiceRecordBar->moveToLeft(
-		0,
-		size.height() - _voiceRecordBar->height());
+		insets.outer,
+		bottom - _voiceRecordBar->height());
 }
 
 void ComposeControls::updateControlsVisibility() {
@@ -5816,7 +6025,8 @@ void ComposeControls::updateOuterGeometry(QRect rect) {
 	if (_inlineResults) {
 		_inlineResults->moveBottom(rect.y());
 	}
-	const auto bottom = rect.y() + rect.height() - _st.attach.height;
+	const auto bottom = rect.y() + rect.height() - _st.attach.height
+		- Controls::FieldInsets(_send->circular()).outer;
 	if (_tabbedPanel) {
 		_tabbedPanel->moveBottomRight(bottom, rect.x() + rect.width());
 	}
@@ -5978,6 +6188,24 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 				- _st.starsSkip);
 		}
 		p.drawRoundedRect(full, _st.radius, _st.radius);
+	} else if (_send->circular()
+		&& _regularWindow
+		&& !_wrap->isHidden()
+		&& (!_field->isHidden() || _recording.current())) {
+		Controls::PaintComposeCapsule(
+			p,
+			_regularWindow,
+			full.adjusted(0, 0, 0, -st::fluidaComposeInset),
+			_wrap->pos(),
+			_header->isDisplayed() ? _header->height() : 0,
+			_send->width(),
+			_field->hasFocus() && _hasSendText.current(),
+			_header->showsReply());
+	} else if (&_st == &st::glassComposeControls
+		&& _regularWindow
+		&& !_field->isHidden()
+		&& Ayu::ChatGlassEnabled()) {
+		Ayu::PaintGlassBar(p, _regularWindow, full, _wrap->pos(), _st.bg->c);
 	} else {
 		p.fillRect(clip, _st.bg);
 	}
@@ -6086,6 +6314,7 @@ int ComposeControls::composeFieldHeight() const {
 
 void ComposeControls::updateHeight() {
 	const auto height = (_header->isDisplayed() ? _header->height() : 0)
+		+ Controls::FieldInsets(_send->circular()).outer
 		+ _st.padding.top()
 		+ composeFieldHeight()
 		+ _st.padding.bottom();
@@ -6253,7 +6482,7 @@ void ComposeControls::maybeCancelEditMessage() {
 	}
 }
 
-void ComposeControls::replyToMessage(FullReplyTo id) {
+void ComposeControls::replyToMessage(FullReplyTo id, QRect globalSource) {
 	Expects(_history != nullptr);
 
 	if (draftKey(DraftType::Normal) == Data::DraftKey::None()) {
@@ -6283,6 +6512,9 @@ void ComposeControls::replyToMessage(FullReplyTo id) {
 		}
 	} else {
 		_header->replyToMessage(id);
+		if (_send->circular()) {
+			_header->animateReply(_parent, globalSource);
+		}
 	}
 	saveDraftWithTextNow();
 }

@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/ui_utility.h"
 
@@ -23,10 +24,16 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtWidgets/QApplication>
 
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+
+
 namespace Ui::Controls {
 namespace {
 
 constexpr auto kSwipeSlow = 0.2;
+constexpr auto kReturnDuration = crl::time(310);
+constexpr auto kReachDuration = crl::time(330);
 
 constexpr auto kMsgBareIdSwipeBack = std::numeric_limits<int64>::max() - 77;
 constexpr auto kSwipedBackSpeedRatio = 0.35;
@@ -75,10 +82,23 @@ private:
 
 } // namespace
 
+int SwipeReplyIconX(QRect bubble, int width, int shift) {
+	const auto gap = st::historyFastShareSize / 2 + st::msgPadding.left();
+	const auto x = (shift > 0) ? (bubble.x() - gap) : (bubble.right() + gap);
+	return std::clamp(x + shift, gap, std::max(gap, width - gap));
+}
+
 void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 	static constexpr auto kThresholdWidth = 50;
 	static constexpr auto kMaxRatio = 1.5;
 
+	const auto chat = args.chat;
+	const auto reducedMotion = [=] {
+		return chat && Ayu::Fluida::Enabled()
+			&& (anim::Disabled()
+				|| PowerSaving::On(PowerSaving::kAnimations)
+				|| PowerSaving::On(PowerSaving::kChatEffects));
+	};
 	const auto widget = std::move(args.widget);
 	const auto scroll = std::move(args.scroll);
 	const auto update = std::move(args.update);
@@ -192,11 +212,19 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 					state->finishByTopData.callback);
 			}
 			state->animationEnd.stop();
-			state->animationEnd.start(
-				updateRatio,
-				ratio,
-				0.,
-				std::min(1., ratio) * st::slideWrapDuration);
+			const auto fluida = chat && Ayu::Fluida::Enabled();
+			if (reducedMotion()) {
+				updateRatio(0.);
+			} else {
+				state->animationEnd.start(
+					updateRatio,
+					ratio,
+					0.,
+					std::min(1., ratio) * (fluida
+						? kReturnDuration
+						: st::slideWrapDuration),
+					fluida ? anim::easeOutCubic : anim::linear);
+			}
 		}
 		setOrientation(std::nullopt);
 		state->started = false;
@@ -234,6 +262,13 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 		update(state->data);
 	};
 	const auto updateWith = [=, generateFinish = args.init](UpdateArgs args) {
+		if (chat && !state->started && Ayu::Fluida::Enabled()) {
+			state->animationReach.stop();
+			state->animationEnd.stop();
+			if (state->data.translation) {
+				updateRatio(0.);
+			}
+		}
 		state->inverted = args.inverted;
 		const auto fillFinishByTop = [&] {
 			if (!args.delta.x()) {
@@ -251,6 +286,9 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			});
 			state->threshold = style::ConvertFloatScale(kThresholdWidth)
 				* state->finishByTopData.speedRatio;
+			if (chat && Ayu::Fluida::Enabled()) {
+				state->finishByTopData.reachRatioDuration = kReachDuration;
+			}
 			if (!state->finishByTopData.callback
 				|| (state->finishByTopData.msgBareId == kMsgBareIdSwipeBack
 					&& !base::Platform::IsSwipeBackEnabled())) {
@@ -315,17 +353,20 @@ void SetupSwipeHandler(SwipeHandlerArgs &&args) {
 			if (!state->reached && ratio >= 1.) {
 				state->reached = true;
 				state->animationReach.stop();
-				state->animationReach.start(
-					animationReachCallback,
-					0.,
-					1.,
-					state->finishByTopData.reachRatioDuration
-						? state->finishByTopData.reachRatioDuration
-						: kBounceDuration);
+				if (!reducedMotion()) {
+					state->animationReach.start(
+						animationReachCallback,
+						0.,
+						1.,
+						state->finishByTopData.reachRatioDuration
+							? state->finishByTopData.reachRatioDuration
+							: kBounceDuration);
+				}
 				base::Platform::Haptic();
 			} else if (state->reached
 				&& ratio < kResetReachedOn) {
-				if (state->finishByTopData.provideReachOutRatio) {
+				if (state->finishByTopData.provideReachOutRatio
+					&& !reducedMotion()) {
 					state->animationReach.stop();
 					state->animationReach.start(
 						animationReachCallback,

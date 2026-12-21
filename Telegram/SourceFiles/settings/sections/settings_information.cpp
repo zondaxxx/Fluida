@@ -1036,6 +1036,32 @@ void AccountsList::setup() {
 	}, _outer->lifetime());
 }
 
+void AddAccountForEnvironment(
+		not_null<Window::SessionController*> controller,
+		MTP::Environment environment,
+		bool newWindow) {
+	auto &domain = controller->session().domain();
+	domain.removeRedundantAccounts();
+
+	auto found = false;
+	for (const auto &[index, account] : domain.accounts()) {
+		if (!account->sessionExists()
+			&& account->mtp().environment() == environment) {
+			found = true;
+			break;
+		}
+	}
+	if (!found && domain.accounts().size() >= domain.maxAccounts()) {
+		controller->show(Box(AccountsLimitBox, &controller->session()));
+	} else if (newWindow) {
+		domain.addActivated(environment, true);
+	} else {
+		controller->window().preventOrInvoke(crl::guard(controller, [=] {
+			Core::App().setActivePrimaryWindow(&controller->window());
+			controller->session().domain().addActivated(environment);
+		}));
+	}
+}
 
 not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 	const auto result = _outer->add(
@@ -1051,32 +1077,7 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 					&st::windowBgActive
 				})))->setDuration(0);
 	const auto button = result->entity();
-
-	using Environment = MTP::Environment;
-	const auto add = [=](Environment environment, bool newWindow = false) {
-		auto &domain = _controller->session().domain();
-		domain.removeRedundantAccounts();
-
-		auto found = false;
-		for (const auto &[index, account] : domain.accounts()) {
-			const auto raw = account.get();
-			if (!raw->sessionExists()
-				&& raw->mtp().environment() == environment) {
-				found = true;
-			}
-		}
-		if (!found && domain.accounts().size() >= domain.maxAccounts()) {
-			_controller->show(
-				Box(AccountsLimitBox, &_controller->session()));
-		} else if (newWindow) {
-			domain.addActivated(environment, true);
-		} else {
-			_controller->window().preventOrInvoke([=] {
-				Core::App().setActivePrimaryWindow(&_controller->window());
-				_controller->session().domain().addActivated(environment);
-			});
-		}
-	};
+	const auto controller = _controller;
 
 	button->setAcceptBoth(true);
 	button->clicks(
@@ -1084,7 +1085,7 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 		if (which == Qt::LeftButton) {
 			const auto modifiers = button->clickModifiers();
 			const auto newWindow = (modifiers & Qt::ControlModifier);
-			add(Environment::Production, newWindow);
+			AddAccount(controller, newWindow);
 			return;
 		} else if (which != Qt::RightButton
 			|| !IsAltShift(button->clickModifiers())) {
@@ -1098,10 +1099,13 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 		}
 		_contextMenu = base::make_unique_q<Ui::PopupMenu>(_outer);
 		_contextMenu->addAction("Production Server", [=] {
-			add(Environment::Production);
+			AddAccount(controller, false);
 		});
 		_contextMenu->addAction("Test Server", [=] {
-			add(Environment::Test);
+			AddAccountForEnvironment(
+				controller,
+				MTP::Environment::Test,
+				false);
 		});
 		_contextMenu->popup(QCursor::pos());
 	}, button->lifetime());
@@ -1484,6 +1488,15 @@ AccountsEvents SetupAccounts(
 		.closeRequests = list->closeRequests(),
 		.addAccountButton = list->addAccountButton(),
 	};
+}
+
+void AddAccount(
+		not_null<Window::SessionController*> controller,
+		bool newWindow) {
+	AddAccountForEnvironment(
+		controller,
+		MTP::Environment::Production,
+		newWindow);
 }
 
 void UpdatePhotoLocally(not_null<UserData*> user, const QImage &image) {

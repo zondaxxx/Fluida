@@ -24,6 +24,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_chat_style.h"
 
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+
+
 namespace Ui {
 namespace {
 
@@ -1155,6 +1159,13 @@ int RoundVideoRecorder::previewSize() const {
 	return _side;
 }
 
+std::pair<QRect, QImage> RoundVideoRecorder::recordingSnapshot() const {
+	return {
+		_preview->mapToGlobal(QRect(_extent, _extent, _side, _side)),
+		_silentPreview ? lookupPreviewFrame().image : _framePrepared,
+	};
+}
+
 auto RoundVideoRecorder::updated() -> rpl::producer<Update, Error> {
 	return _private.producer_on_main([](const Private &that) {
 		return that.updated();
@@ -1295,6 +1306,16 @@ void RoundVideoRecorder::createImages() {
 
 void RoundVideoRecorder::setup() {
 	const auto raw = _preview.get();
+	if (Ayu::Fluida::Enabled()) {
+		_shade = std::make_unique<RpWidget>(_descriptor.container);
+		_shade->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_shade->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(_shade.get());
+			p.setOpacity(.48 * _fadeAnimation.value(_visible ? 1. : 0.));
+			p.fillRect(_shade->rect(), Qt::black);
+		}, _shade->lifetime());
+		_shade->show();
+	}
 
 	_side = style::ConvertScale(kSide * 3 / 4);
 	_progressStroke = st::radialLine;
@@ -1303,6 +1324,10 @@ void RoundVideoRecorder::setup() {
 
 	_descriptor.container->sizeValue(
 	) | rpl::on_next([=](QSize outer) {
+		if (_shade) {
+			_shade->setGeometry(QRect(QPoint(), outer).adjusted(
+				0, 0, 0, -st::historySendSize.height()));
+		}
 		const auto side = _side + 2 * _extent;
 		raw->setGeometry(
 			style::centerrect(
@@ -1380,12 +1405,20 @@ void RoundVideoRecorder::setup() {
 
 			auto hq = PainterHighQualityEnabler(p);
 			p.setPen(QPen(
-				Qt::white,
+				Ayu::Fluida::Enabled() ? st::activeButtonBg->c : QColor(Qt::white),
 				_progressStroke,
 				Qt::SolidLine,
 				Qt::RoundCap));
 			p.setBrush(Qt::NoBrush);
 			const auto add = _progressStroke * 3 / 2.;
+			if (_shade) {
+				auto color = st::activeButtonBg->c;
+				color.setAlphaF(.25);
+				p.save();
+				p.setPen(QPen(color, st::lineWidth));
+				p.drawEllipse(QRectF(inner).marginsAdded({ add, add, add, add }));
+				p.restore();
+			}
 			const auto full = arc::kFullLength;
 			const auto length = int(base::SafeRound(
 				_progressShown.current() * full));
@@ -1457,6 +1490,9 @@ void RoundVideoRecorder::fade(bool visible) {
 	const auto from = visible ? 0. : 1.;
 	const auto to = visible ? 1. : 0.;
 	_fadeAnimation.start([=] {
+		if (_shade) {
+			_shade->update();
+		}
 		if (_fadeAnimation.animating() || _visible) {
 			_preview->update();
 		} else {

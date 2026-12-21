@@ -1,11 +1,11 @@
 [Desktop Entry]
-Name=AyuGram Desktop
-Comment=Desktop version of AyuGram - ToS breaking Telegram client
-TryExec=AyuGram
-Exec=env DESKTOPINTEGRATION=1 AyuGram -- %U
+Name=Fluida
+Comment=Telegram client with Mono and Liquid Glass interfaces
+TryExec=Fluida
+Exec=env DESKTOPINTEGRATION=1 Fluida -- %U
 Icon=com.ayugram.desktop
 Terminal=false
-StartupWMClass=AyuGram
+StartupWMClass=Fluida
 Type=Application
 Categories=Chat;Network;InstantMessaging;Qt;
 MimeType=x-scheme-handler/tg;x-scheme-handler/tonsite;x-scheme-handler/ton;
@@ -17,6 +17,6 @@ X-GNOME-UsesNotifications=true
 X-GNOME-SingleWindow=true
 
 [Desktop Action quit]
-Exec=AyuGram -quit
-Name=Quit AyuGram
+Exec=Fluida -quit
+Name=Quit Fluida
 Icon=application-exit

@@ -525,6 +525,12 @@ private:
 
 	[[nodiscard]] int finalContentRotation() const;
 	[[nodiscard]] QRect finalContentRect() const;
+	[[nodiscard]] bool canRevealPhoto() const;
+	void revealPhoto();
+	void closeByUser();
+	void resetPhotoReveal();
+	[[nodiscard]] QColor backdropColor() const;
+	[[nodiscard]] float64 photoControlsOpacity() const;
 	[[nodiscard]] ContentGeometry contentGeometry() const;
 	[[nodiscard]] ContentGeometry storiesContentGeometry(
 		const Stories::ContentLayout &layout,
@@ -670,7 +676,9 @@ private:
 	const std::unique_ptr<Platform::OverlayWidgetHelper> _helper;
 	const not_null<Ui::RpWidget*> _body;
 	const std::unique_ptr<Ui::RpWidget> _titleBugWorkaround;
+	rpl::event_stream<> _releaseMediaRequests;
 	const std::unique_ptr<Ui::RpWidgetWrap> _surface;
+	base::Timer _releaseMediaTimer;
 	const not_null<QWidget*> _widget;
 	const std::unique_ptr<Ui::RpWidget> _storyAreaLayer;
 	const std::unique_ptr<Ui::RpWidget> _storyCaptionLayer;
@@ -773,6 +781,10 @@ private:
 
 	ContentGeometry _oldGeometry;
 	Ui::Animations::Simple _geometryAnimation;
+	Ui::Animations::Simple _photoAnimation;
+	Fn<QRect()> _photoThumbnail;
+	QRect _photoFrom;
+	bool _photoClosing = false;
 	rpl::lifetime _screenGeometryLifetime;
 	std::unique_ptr<QObject> _applicationEventFilter;
 

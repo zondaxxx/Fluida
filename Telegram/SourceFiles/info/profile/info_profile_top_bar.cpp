@@ -75,6 +75,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_premium.h"
 #include "settings/settings_credits_graphics.h"
 #include "storage/storage_media_prepare.h"
+#include "ui/boxes/peer_qr_box.h"
 #include "ui/boxes/show_or_premium_box.h"
 #include "ui/controls/stars_rating.h"
 #include "ui/controls/swipe_handler.h"
@@ -122,12 +123,17 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QGuiApplication>
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/ui/ayu_userpic.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "ayu/utils/telegram_helpers.h"
 
 
 namespace Info::Profile {
 namespace {
+
+constexpr auto kCoverDriftDuration = crl::time(1250);
 
 class Userpic final
 	: public Ui::AbstractButton
@@ -185,7 +191,7 @@ class BackdropIconButton final : public Ui::IconButton {
 public:
 	using Ui::IconButton::IconButton;
 
-	void setBackdropColor(std::optional<QColor> color);
+	void setBackdropColor(std::optional<QColor> color, bool onCover = false);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -193,12 +199,19 @@ protected:
 
 private:
 	std::optional<QColor> _backdropColor;
+	bool _onCover = false;
 	style::owned_color _rippleColor = style::owned_color(QColor());
 	Ui::Animations::Simple _overAnimation;
 
 };
 
-void BackdropIconButton::setBackdropColor(std::optional<QColor> color) {
+void BackdropIconButton::setBackdropColor(
+		std::optional<QColor> color,
+		bool onCover) {
+	if (_onCover == onCover && _backdropColor == color) {
+		return;
+	}
+	_onCover = onCover;
 	_backdropColor = color;
 	setIconColorOverride(color);
 	if (color) {
@@ -214,15 +227,20 @@ void BackdropIconButton::paintEvent(QPaintEvent *e) {
 	const auto shown = _backdropColor
 		? _overAnimation.value(isOver() ? 1. : 0.)
 		: 0.;
-	if (shown > 0.) {
+	if (_onCover || shown > 0.) {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
-		p.setOpacity(shown);
-		p.setPen(Qt::NoPen);
-		p.setBrush(_rippleColor.color());
-		p.drawEllipse(QRect(
+		const auto bounds = QRect(
 			st().rippleAreaPosition,
-			QSize(st().rippleAreaSize, st().rippleAreaSize)));
+			QSize(st().rippleAreaSize, st().rippleAreaSize));
+		p.setPen(Qt::NoPen);
+		if (_onCover) {
+			p.setBrush(QColor(0, 0, 0, 160));
+			p.drawEllipse(bounds);
+		}
+		p.setOpacity(shown);
+		p.setBrush(_rippleColor.color());
+		p.drawEllipse(bounds);
 	}
 	Ui::IconButton::paintEvent(e);
 }
@@ -588,6 +606,7 @@ TopBar::TopBar(
 	setupButtons(controller, descriptor.source);
 	setupSwipeBack(controller);
 	auto chooseProfilePhoto = setupUserpicButton(controller);
+	setupFluidaCard(controller);
 	if (_hasActions && _source == Source::Stories) {
 		setupMyProfileActions(
 			controller,
@@ -674,11 +693,71 @@ TopBar::TopBar(
 	) | rpl::take(1) | rpl::on_next([=] {
 		setupPinnedToTopGifts(controller);
 		setupBirthdayEffect();
+		if (_fluidaCard && !_gifPausedChecker()) {
+			_coverDrift.start([=] { update(); }, 0., 1., kCoverDriftDuration);
+		}
 	}, lifetime());
 
 	if (_forumButton) {
 		_forumButton->show();
 	}
+}
+
+void TopBar::setupFluidaCard(
+		not_null<Window::SessionController*> controller) {
+	const auto user = _peer->asUser();
+	if (!user || user->isBot() || user->isServiceUser()
+		|| _savedMessages || _topic || !_hasActions
+		|| (_source != Source::Profile && _source != Source::Stories)) {
+		return;
+	}
+	_fluidaTitle = base::make_unique_q<Ui::MarqueeLabel>(
+		this,
+		nameValue(),
+		st::fluidaProfileName);
+	_fluidaTitle->setContextCopyText(tr::lng_profile_copy_fullname(tr::now));
+	_fluidaTitle->setSelectable(true);
+	_fluidaTitle->naturalWidthValue() | rpl::skip(1) | rpl::on_next([=] {
+		updateTitlePosition(_progress.current());
+	}, _fluidaTitle->lifetime());
+	rpl::merge(
+		Ayu::Fluida::ProfileChanges(),
+		UsernameValue(user) | rpl::to_empty,
+		AyuSettings::getInstance().streamerModeChanges() | rpl::to_empty
+	) | rpl::on_next([=] {
+		const auto enabled = Ayu::Fluida::ProfileCardEnabled();
+		if (_fluidaCard != enabled) {
+			_fluidaCard = enabled;
+			_cachedGradient = QImage();
+			_cachedClipPath = QPainterPath();
+			_userpicUniqueKey = InMemoryKey();
+			const auto reserve = _pillsReserve.current();
+			setMaximumHeight(st::infoProfileTopBarHeightMax
+				+ reserve
+				+ (enabled ? st::fluidaProfileExtra : 0));
+			_pillsReserve.force_assign(reserve);
+			if (enabled) {
+				_fluidaCover.load(u":/fluida/Mono.png"_q);
+				_fluidaQr = base::make_unique_q<Ui::IconButton>(
+					this,
+					st::infoProfileLabeledButtonQr);
+				_fluidaQr->setAccessibleName(tr::lng_group_invite_context_qr(tr::now));
+				Ui::InstallTooltip(_fluidaQr.get(), [] {
+					return tr::lng_group_invite_context_qr(tr::now);
+				});
+				_fluidaQr->setClickedCallback([=, show = controller->uiShow()] {
+					Ui::DefaultShowFillPeerQrBoxCallback(show, user);
+				});
+			} else {
+				_coverDrift.stop();
+				_fluidaQr = nullptr;
+				_fluidaCover = QImage();
+			}
+		}
+		updateLabelsPosition();
+		updateButtonsColorOverride();
+		update();
+	}, lifetime());
 }
 
 void TopBar::setupBirthdayEffect() {
@@ -718,11 +797,15 @@ void TopBar::adjustColors(const std::optional<QColor> &edgeColor) {
 	const auto shouldOverrideTitle = shouldOverride(_title->st().textFg);
 	const auto shouldOverrideStatus = shouldOverrideTitle
 		|| shouldOverride(_status->st().textFg);
-	_title->setTextColorOverride(collectible
+	const auto titleColor = collectible
 		? collectible->textColor
 		: shouldOverrideTitle
 		? std::optional<QColor>(st::groupCallMembersFg->c)
-		: std::nullopt);
+		: std::nullopt;
+	_title->setTextColorOverride(titleColor);
+	if (_fluidaTitle) {
+		_fluidaTitle->setTextColorOverride(titleColor);
+	}
 	_tabSubtitleOverride = collectible
 		? collectible->textColor
 		: shouldOverrideStatus
@@ -955,14 +1038,38 @@ void TopBar::finalizeActions(
 		const auto current = _edgeColor.current();
 		_edgeColor.force_assign(current);
 	}, _actions->lifetime());
-	_edgeColor.value() | rpl::map([=](std::optional<QColor> c) {
-		return mapActionStyle(c);
-	}) | rpl::on_next([=](
-			TopBarActionButtonStyle st) {
-		for (const auto &button : buttons) {
-			button->setStyle(st);
+	rpl::merge(
+		_edgeColor.value() | rpl::to_empty,
+		Ayu::Fluida::ProfileChanges(),
+		AyuSettings::getInstance().liquidGlassChanges() | rpl::to_empty
+	) | rpl::on_next([=] {
+		const auto color = _edgeColor.current();
+		auto style = mapActionStyle(color);
+		if (_fluidaCard) {
+			style.radius = st::fluidaProfileActionRadius;
+			style.shadowColor = std::nullopt;
+			if (!color) {
+				style.bgColor = st::windowBgOver->c;
+				style.fgColor = st::windowBoldFg->c;
+			}
+			if (Ayu::ChatGlassEnabled()) {
+				style.bgColor = Ayu::GlassTint(style.bgColor, 125);
+			}
 		}
-		*shadowShown = st.shadowColor.has_value();
+		for (const auto &button : buttons) {
+			const auto primary = _fluidaCard && (button == (_source == Source::Stories
+				? buttons.back()
+				: buttons.front()));
+			if (primary) {
+				auto accent = style;
+				accent.bgColor = st::activeButtonBg->c;
+				accent.fgColor = st::activeButtonFg->c;
+				button->setStyle(accent);
+			} else {
+				button->setStyle(style);
+			}
+		}
+		*shadowShown = style.shadowColor.has_value();
 		shadowRaw->update();
 	}, _actions->lifetime());
 	const auto padding = st::infoProfileTopBarActionButtonsPadding;
@@ -2215,8 +2322,23 @@ void TopBar::updateLabelsPosition() {
 		}
 
 		updateGiftButtonsGeometry(progressCurrent, userpicRect);
+		if (_fluidaQr) {
+			const auto side = _fluidaQr->height();
+			const auto y = rect::bottom(userpicRect) - side
+				- st::fluidaProfilePhotoBorder;
+			_fluidaQr->moveToRight(st::fluidaProfilePhotoLeft, y);
+			_fluidaQr->setIconColorOverride(anim::with_alpha(
+				st::activeButtonFg->c,
+				std::clamp((progressCurrent - .76) / .24, 0., 1.)));
+			_fluidaQr->setVisible(progressCurrent > .76
+				&& !AyuSettings::getInstance().streamerMode()
+				&& (_peer->isSelf() || !_peer->username().isEmpty()));
+		}
 	}
 
+	if (_fluidaCard) {
+		updateButtonsColorOverride();
+	}
 	updateRightButtonsPosition();
 	updateTabSwapVisibility();
 	updateTabSelectionGeometry();
@@ -2238,6 +2360,12 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	if (width() <= 0) {
 		return;
 	}
+	const auto expanded = _fluidaCard && _fluidaTitle && progressCurrent > .84;
+	const auto title = expanded ? _fluidaTitle.get() : _title.data();
+	if (_fluidaTitle) {
+		_fluidaTitle->setVisible(expanded);
+		_title->setVisible(!expanded);
+	}
 	const auto rightButtonsWidth = calculateRightButtonsWidth();
 
 	const auto reservedRight = anim::interpolate(
@@ -2247,7 +2375,9 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 	const auto titleMostLeft = TopBar::titleMostLeft();
 	const auto interpolatedPadding = anim::interpolate(
 		titleMostLeft,
-		rect::m::sum::h(st::boxRowPadding),
+		_fluidaCard
+			? 2 * st::fluidaProfilePhotoLeft
+			: rect::m::sum::h(st::boxRowPadding),
 		progressCurrent);
 	const auto verifiedWidget = _verified ? _verified->widget() : nullptr;
 	const auto badgeWidget = _badge ? _badge->widget() : nullptr;
@@ -2275,19 +2405,20 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 		- badgesWidth;
 
 	if (titleWidth > 0) {
-		_title->resizeToNaturalWidth(titleWidth);
+		title->resizeToNaturalWidth(titleWidth);
 	}
 
 	const auto titleTop = anim::interpolate(
 		_st.titleWithSubtitlePosition.y(),
-		st::infoProfileTopBarTitleTop,
+		st::infoProfileTopBarTitleTop
+			+ (_fluidaCard ? st::fluidaProfileExtra - st::fluidaProfileNameShift : 0),
 		progressCurrent);
 
 	const auto badgeTop = titleTop;
-	const auto badgeBottom = titleTop + _title->height();
+	const auto badgeBottom = titleTop + title->height();
 	const auto margins = LargeCustomEmojiMargins();
 
-	auto totalElementsWidth = _title->width();
+	auto totalElementsWidth = title->width();
 	const auto botVerifySkip = botVerifyWidget
 		? botVerifyWidget->width() + st::infoVerifiedCheckPosition.x()
 		: 0;
@@ -2307,7 +2438,9 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 
 	auto titleLeft = anim::interpolate(
 		titleMostLeft,
-		(width() - totalElementsWidth) / 2,
+		_fluidaCard
+			? st::fluidaProfilePhotoLeft
+			: (width() - totalElementsWidth) / 2,
 		progressCurrent);
 
 	if (_botVerify) {
@@ -2318,8 +2451,8 @@ void TopBar::updateTitlePosition(float64 progressCurrent) {
 		titleLeft += margins.left() + botVerifySkip;
 	}
 
-	_title->moveToLeft(titleLeft, titleTop);
-	const auto badgeLeft = titleLeft + _title->width();
+	title->moveToLeft(titleLeft, titleTop);
+	const auto badgeLeft = titleLeft + title->width();
 	if (_badge) {
 		_badge->move(badgeLeft, badgeTop, badgeBottom);
 	}
@@ -2386,14 +2519,19 @@ void TopBar::updateStatusPosition(float64 progressCurrent) {
 		* (_tabSwapShown ? 1. : -1.)));
 	const auto statusTop = anim::interpolate(
 		_st.subtitlePosition.y(),
-		st::infoProfileTopBarStatusTop,
+		st::infoProfileTopBarStatusTop
+			+ (_fluidaCard ? st::fluidaProfileExtra + st::fluidaProfileNameShift : 0),
 		progressCurrent) + swapShift;
 	const auto totalElementsWidth = _status->width()
 		+ (_starsRating ? _starsRating->width() : 0)
 		+ (_showLastSeen->toggled() ? _showLastSeen->width() : 0);
 	const auto statusLeft = anim::interpolate(
 		statusMostLeft(),
-		(width() - totalElementsWidth) / 2,
+		_fluidaCard
+			? std::min(
+				st::fluidaProfilePhotoLeft,
+				std::max(width() - totalElementsWidth, 0))
+			: (width() - totalElementsWidth) / 2,
 		progressCurrent);
 
 	if (const auto rating = _starsRating.get()) {
@@ -2998,12 +3136,21 @@ void TopBar::resizeEvent(QResizeEvent *e) {
 QRect TopBar::userpicGeometry() const {
 	constexpr auto kMinScale = 0.25;
 	const auto progressCurrent = _progress.current();
-	const auto fullSize = st::infoProfileTopBarPhotoSize;
+	const auto fullSize = _fluidaCard
+		? st::fluidaProfilePhotoSize
+		: st::infoProfileTopBarPhotoSize;
 	const auto minSize = fullSize * kMinScale;
 	const auto size = anim::interpolate(minSize, fullSize, progressCurrent);
-	const auto x = (width() - size) / 2;
+	const auto middle = (width() - size) / 2;
+	const auto inset = st::fluidaProfilePhotoLeft;
+	const auto x = !_fluidaCard ? middle : anim::interpolate(
+		middle,
+		style::RightToLeft() ? width() - size - inset : inset,
+		progressCurrent);
 	const auto minY = -minSize;
-	const auto maxY = st::infoProfileTopBarPhotoTop;
+	const auto maxY = _fluidaCard
+		? st::fluidaProfilePhotoTop
+		: st::infoProfileTopBarPhotoTop;
 	const auto y = anim::interpolate(minY, maxY, progressCurrent);
 	return QRect(x, y, size, size);
 }
@@ -3048,7 +3195,9 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 		return;
 	}
 	if (_videoUserpicPlayer && _videoUserpicPlayer->ready()) {
-		const auto size = st::infoProfileTopBarPhotoSize;
+		const auto size = _fluidaCard
+			? st::fluidaProfilePhotoSize
+			: st::infoProfileTopBarPhotoSize;
 		const auto paused = _gifPausedChecker();
 		const auto frame = _videoUserpicPlayer->frame(
 			Size(size),
@@ -3071,7 +3220,9 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 		_waitingUserpicCloudLoad = false;
 		_userpicUniqueKey = key;
 		_userpicAyuState = ayuState;
-		const auto fullSize = st::infoProfileTopBarPhotoSize;
+		const auto fullSize = _fluidaCard
+			? st::fluidaProfilePhotoSize
+			: st::infoProfileTopBarPhotoSize;
 		const auto scaled = fullSize * style::DevicePixelRatio();
 		auto image = QImage();
 		if (const auto broadcast = _peer->monoforumBroadcast()) {
@@ -3144,6 +3295,138 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 	}
 }
 
+void TopBar::paintFluidaCard(QPainter &p, const QRect &photo) {
+	const auto progress = _progress.current();
+	const auto shown = std::clamp((progress - .35) / .65, 0., 1.);
+	if (!shown) {
+		return;
+	}
+	const auto inset = st::fluidaProfileInset;
+	const auto bounds = rect().adjusted(inset, inset, -inset, -inset);
+	const auto bottom = rect::center(photo).y();
+	const auto banner = QRect(inset, inset, bounds.width(), bottom - inset);
+	if (banner.isEmpty()) {
+		return;
+	}
+	p.save();
+	auto hq = PainterHighQualityEnabler(p);
+	p.setRenderHint(QPainter::SmoothPixmapTransform);
+	p.setOpacity(shown);
+	p.setPen(Qt::NoPen);
+	const auto glass = Ayu::ChatGlassEnabled();
+	const auto radius = glass
+		? Ayu::GlassRadius(st::fluidaProfileRadius)
+		: st::fluidaProfileRadius;
+	const auto surface = _edgeColor.current().value_or(st::windowBg->c);
+	if (!_edgeColor.current()) {
+		p.setBrush(glass ? Ayu::GlassTint(surface, 165) : surface);
+		p.drawRoundedRect(bounds, radius, radius);
+	}
+
+	p.save();
+	auto path = QPainterPath();
+	path.addRoundedRect(banner, radius, radius);
+	p.setClipPath(path, Qt::IntersectClip);
+	if (!_fluidaCover.isNull()) {
+		const auto size = banner.size().scaled(
+			_fluidaCover.size(),
+			Qt::KeepAspectRatio);
+		const auto drift = std::sin(_coverDrift.value(1.) * M_PI);
+		const auto from = QRectF(
+			(_fluidaCover.width() - size.width()) * (.5 + .24 * drift),
+			(_fluidaCover.height() - size.height()) * .5,
+			size.width(),
+			size.height());
+		p.setOpacity(shown * (_edgeColor.current() ? .62 : 1.));
+		p.drawImage(QRectF(banner), _fluidaCover, from);
+	}
+	p.setOpacity(shown);
+	auto shade = QLinearGradient(banner.topLeft(), banner.bottomLeft());
+	shade.setColorAt(0., QColor(0, 0, 0, 106));
+	shade.setColorAt(.65, Qt::transparent);
+	shade.setColorAt(1., QColor(0, 0, 0, 49));
+	p.fillRect(banner, shade);
+	p.restore();
+
+	if (glass) {
+		const auto intensity = Ayu::CurrentGlassStyle().highlights / 100.;
+		auto rim = QLinearGradient(bounds.topLeft(), bounds.bottomRight());
+		rim.setColorAt(0., QColor(255, 255, 255, 145));
+		rim.setColorAt(.5, QColor(255, 255, 255, 16));
+		rim.setColorAt(1., QColor(255, 255, 255, 91));
+		p.setOpacity(shown * intensity);
+		p.setPen(QPen(QBrush(rim), st::lineWidth));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(bounds, radius, radius);
+		p.setPen(Qt::NoPen);
+		p.setOpacity(shown);
+	}
+
+	const auto border = st::fluidaProfilePhotoBorder;
+	p.setBrush(surface);
+	AyuUserpic::PaintShape(p, QRectF(photo).adjusted(
+		-border, -border, border, border));
+	if (!_hasStories) {
+		const auto gap = border / 2.;
+		auto rim = QLinearGradient(photo.topLeft(), photo.bottomRight());
+		const auto accent = st::activeButtonBg->c;
+		rim.setColorAt(0., anim::with_alpha(accent, .85));
+		rim.setColorAt(.55, anim::with_alpha(accent, .28));
+		rim.setColorAt(1., anim::with_alpha(accent, .65));
+		p.setPen(QPen(QBrush(rim), st::lineWidth));
+		p.setBrush(Qt::NoBrush);
+		AyuUserpic::PaintShape(p, QRectF(photo).adjusted(
+			-gap, -gap, gap, gap));
+		p.setPen(Qt::NoPen);
+	}
+
+	const auto detail = std::clamp((progress - .76) / .24, 0., 1.);
+	p.setOpacity(detail);
+	if (_peer->isSelf() && Ayu::Fluida::ProfileBadgeEnabled()) {
+		const auto text = tr::lng_fluida_profile_badge(tr::now);
+		const auto font = st::fluidaProfileBadgeFont;
+		const auto pad = st::fluidaProfileBadgePadding;
+		const auto h = st::fluidaProfileBadgeHeight;
+		const auto margin = st::infoLayerTopBarHeight;
+		const auto w = std::min(font->width(text) + 2 * pad, width() - 2 * margin);
+		if (w > 2 * pad) {
+			const auto box = QRect(
+				style::RightToLeft() ? width() - margin - w : margin,
+				(margin - h) / 2,
+				w,
+				h);
+			p.setBrush(QColor(0, 0, 0, 190));
+			p.drawRoundedRect(box, h / 2., h / 2.);
+			p.setFont(font);
+			p.setPen(st::activeButtonBg->c);
+			p.drawText(box, Qt::AlignCenter, font->elided(text, w - 2 * pad));
+		}
+	}
+	if (_fluidaQr && !_fluidaQr->isHidden()) {
+		const auto qr = _fluidaQr->geometry();
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::activeButtonBg->c);
+		p.drawEllipse(qr);
+		const auto username = _peer->username();
+		const auto rtl = style::RightToLeft();
+		const auto left = (rtl ? qr.right() : photo.right()) + 2 * inset;
+		const auto right = (rtl ? photo.left() : qr.left()) - 2 * inset;
+		if (!username.isEmpty() && right > left) {
+			const auto label = QRect(left, qr.y(), right - left, qr.height());
+			const auto font = st::normalFont;
+			p.setFont(font);
+			p.setPen(_edgeColor.current()
+				? ContentColorOverBackground(surface)
+				: st::windowSubTextFg->c);
+			p.drawText(
+				label,
+				Qt::AlignVCenter | Qt::AlignTrailing,
+				font->elided('@' + username, label.width()));
+		}
+	}
+	p.restore();
+}
+
 void TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto geometry = userpicGeometry();
@@ -3196,6 +3479,9 @@ void TopBar::paintEvent(QPaintEvent *e) {
 		} else {
 			p.drawImage(x, y, _cachedGradient);
 		}
+	}
+	if (_fluidaCard) {
+		paintFluidaCard(p, geometry);
 	}
 	if (_patternEmoji && _patternEmoji->ready()) {
 		paintAnimatedPattern(p, clipBounds, geometry);
@@ -3345,10 +3631,14 @@ std::optional<QColor> TopBar::buttonsColorOverride() const {
 }
 
 void TopBar::updateButtonsColorOverride() {
-	const auto color = buttonsColorOverride();
+	const auto cover = _fluidaCard && _progress.current() > .58
+		&& !_tabSearchShown;
+	const auto color = cover
+		? std::make_optional(QColor(Qt::white))
+		: buttonsColorOverride();
 	const auto apply = [&](Ui::IconButton *button) {
 		if (button) {
-			Backdrop(button)->setBackdropColor(color);
+			Backdrop(button)->setBackdropColor(color, cover);
 		}
 	};
 	apply(_back ? _back->entity() : nullptr);
@@ -3836,6 +4126,17 @@ QPointF TopBar::calculateGiftPosition(
 	const auto acy = userpicRect.y() + userpicRect.height() / 2.;
 	const auto aw = userpicRect.width();
 	const auto ah = userpicRect.height();
+	if (_fluidaCard) {
+		constexpr auto kSlots = 6;
+		const auto pad = st::fluidaProfilePhotoLeft;
+		const auto left = pad + st::fluidaProfilePhotoSize;
+		const auto step = (width() - left - pad) / float64(kSlots);
+		const auto x = left + (position + .5) * step;
+		const auto end = style::RightToLeft() ? width() - x : x;
+		return QPointF(
+			acx + (end - acx) * progress,
+			acy - st::infoProfileTopBarGiftSize * progress);
+	}
 
 	auto giftPos = QPointF();
 	auto delayValue = 0.;

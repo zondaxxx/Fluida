@@ -53,6 +53,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QWindow>
 
+// AyuGram includes
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/fluida_welcome.h"
+#include "settings.h"
+
+
 namespace {
 
 // Code for testing languages is F7-F6-F7-F8
@@ -327,6 +333,16 @@ void MainWindow::setupMain(
 	const auto animated = _intro
 		|| (_passcodeLock && !Core::App().passcodeLocked())
 		|| _setupEmailLock;
+	const auto welcome = (_intro
+		&& !_passcodeLock
+		&& !_setupEmailLock
+		&& controller().isPrimary()
+		&& !controller().locked()
+		&& !singlePeerShowAtMsgId
+		&& cStartUrls().isEmpty()
+		&& Ayu::Fluida::ProfileCardEnabled())
+		? _intro->welcomeOrigin()
+		: std::nullopt;
 	const auto weakAnimatedLayer = (_main
 			&& _layer
 			&& !_passcodeLock
@@ -352,7 +368,13 @@ void MainWindow::setupMain(
 	} else {
 		_main->show();
 		updateControlsGeometry();
-		if (animated) {
+		if (welcome) {
+			Ayu::Fluida::ShowWelcome(
+				_main.data(),
+				*welcome,
+				std::move(oldContentCache));
+			_main->activate();
+		} else if (animated) {
 			_main->showAnimated(std::move(oldContentCache));
 		} else {
 			_main->activate();

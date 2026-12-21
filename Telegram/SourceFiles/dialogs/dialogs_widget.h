@@ -142,6 +142,8 @@ public:
 	[[nodiscard]] RowDescriptor resolveChatPrevious(RowDescriptor from = {}) const;
 	void updateHasFocus(not_null<QWidget*> focused);
 	void toggleFiltersMenu(bool value);
+	void setQuickFilter(ChatTypeFilter filter);
+	[[nodiscard]] rpl::producer<ChatTypeFilter> quickFilterValue() const;
 
 	// Float player interface.
 	bool floatPlayerHandleWheelEvent(QEvent *e) override;
@@ -228,6 +230,8 @@ private:
 		crl::time duration);
 	void setupDownloadBar();
 	void setupShortcuts();
+	void setupQuickFilters();
+	void setupQuickHeader();
 	void setupStories();
 	void setupAddStory();
 	void setupSwipeBack();
@@ -267,6 +271,7 @@ private:
 	void updateStoriesTitleShown();
 	void updateJumpToDateVisibility(bool fast = false);
 	void updateSearchFromVisibility(bool fast = false);
+	void updateSearchMargins();
 	void updateControlsGeometry();
 	void refreshTopBars();
 	void showSearchInTopBar(anim::type animated);
@@ -368,6 +373,10 @@ private:
 	std::unique_ptr<HistoryView::ContactStatus> _forumReportBar;
 
 	base::unique_qptr<Ui::RpWidget> _chatFilters;
+	base::unique_qptr<Ui::RpWidget> _quickTabs;
+	base::unique_qptr<Ui::RpWidget> _quickHeader;
+	base::unique_qptr<Ui::RpWidget> _searchIcon;
+	rpl::variable<ChatTypeFilter> _quickFilter = ChatTypeFilter::All;
 
 	base::unique_qptr<Ui::SlideWrap<Ui::RpWidget>> _topBarSuggestion;
 	base::unique_qptr<Ui::RpWidget> _topBarSuggestionPlaceholder;

@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
 #include "base/call_delayed.h"
+#include "base/platform/base_platform_info.h"
 #include "base/unixtime.h"
 #include "boxes/add_contact_box.h"
 #include "calls/calls_instance.h"
@@ -77,6 +78,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "boxes/peers/edit_participants_box.h"
 #include "data/data_chat_filters.h"
 #include "history/admin_log/history_admin_log_section.h"
@@ -137,6 +140,7 @@ TopBarWidget::TopBarWidget(
 , _back(this, st::historyTopBarBack)
 , _cancelChoose(this, st::topBarCloseChoose)
 , _call(this, st::topBarCall)
+, _videoCall(this, st::topBarCall)
 , _groupCall(this, st::topBarGroupCall)
 , _search(this, st::topBarSearch)
 , _infoToggle(this, st::topBarInfo)
@@ -167,6 +171,10 @@ TopBarWidget::TopBarWidget(
 	_messageShot->setClickedCallback([=] { _messageShotSelection.fire({}); });
 	_messageShot->setWidthChangedCallback([=] { updateControlsGeometry(); });
 	_clear->setClickedCallback([=] { _clearSelection.fire({}); });
+	_videoCall->hide();
+	_videoCall->setIconOverride(&st::fluidaVideoCall, &st::fluidaVideoCallOver);
+	_videoCall->setAccessibleName(tr::lng_call_start_video(tr::now));
+	_videoCall->setClickedCallback([=] { call({ .video = true }); });
 	_call->setClickedCallback([=] { call({}); });
 	_call->setAcceptBoth(true, true);
 	_call->addClickHandler([=](Qt::MouseButton button) {
@@ -232,6 +240,12 @@ TopBarWidget::TopBarWidget(
 	controller->adaptive().changes(
 	) | rpl::on_next([=] {
 		updateAdaptiveLayout();
+	}, lifetime());
+
+	Ayu::Fluida::Changes() | rpl::on_next([=] {
+		_titleNameVersion = 0;
+		updateControlsVisibility();
+		update();
 	}, lifetime());
 
 	refreshUnreadBadge();
@@ -565,6 +579,15 @@ int TopBarWidget::resizeGetHeight(int newWidth) {
 	return st::topBarHeight;
 }
 
+void TopBarWidget::setGlassSource(GlassSource lookup) {
+	_glassSource = std::move(lookup);
+	AyuSettings::getInstance().liquidGlassValue() | rpl::on_next([=] {
+		setAttribute(
+			Qt::WA_OpaquePaintEvent,
+			!_animatingMode && !Ayu::ChatGlassEnabled());
+	}, lifetime());
+}
+
 void TopBarWidget::paintEvent(QPaintEvent *e) {
 	if (_animatingMode) {
 		return;
@@ -579,7 +602,18 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		: -st::topBarHeight;
 	const auto slidingTop = std::max(selectedButtonsTop, searchFieldTop);
 
-	p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
+	const auto bar = QRect(0, 0, width(), st::topBarHeight);
+	if (_glassSource && Ayu::ChatGlassEnabled() && slidingTop == -bar.height()) {
+		Ayu::PaintGlassBar(
+			p,
+			_controller,
+			bar,
+			pos(),
+			st::topBarBg->c,
+			_glassSource);
+	} else {
+		p.fillRect(bar, st::topBarBg);
+	}
 	if (slidingTop < 0) {
 		p.translate(0, slidingTop + st::topBarHeight);
 		paintTopBar(p);
@@ -599,6 +633,15 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		- nameleft
 		- st::topBarNameRightPadding;
 	auto statuswidth = namewidth;
+	const auto fluida = fluidaHistory() && !_chooseForReportReason;
+	if (fluida) {
+		if (namewidth <= 0) {
+			return;
+		}
+		p.setClipRect(
+			myrtlrect(nameleft, 0, namewidth, height()),
+			Qt::IntersectClip);
+	}
 
 	if (_chooseForReportReason) {
 		const auto text = _chooseForReportReason->optionText;
@@ -707,10 +750,11 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			paintStatus(p, statusleft, statustop, statuswidth, width());
 		}
 	} else if (namePeer) {
+		const auto &nameStyle = fluida ? st::fluidaChatTitle : st::msgNameStyle;
 		if (_titleNameVersion < namePeer->nameVersion()) {
 			_titleNameVersion = namePeer->nameVersion();
 			_title.setText(
-				st::msgNameStyle,
+				nameStyle,
 				TopBarNameText(namePeer, _activeChat),
 				Ui::NameTextOptions());
 		}
@@ -734,7 +778,7 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				nameleft,
 				nametop,
 				namewidth,
-				st::msgNameStyle.font->height),
+				nameStyle.font->height),
 			.nameWidth = _title.maxWidth(),
 			.outerWidth = width(),
 			.verified = &st::dialogsVerifiedIcon,
@@ -843,7 +887,13 @@ bool TopBarWidget::paintConnectingState(
 		+ st::topBarConnectingAnimation.size.width()
 		+ st::topBarConnectingSkip;
 	p.setPen(st::historyStatusFg);
-	p.drawTextLeft(left, top, outerWidth, tr::lng_status_connecting(tr::now));
+	auto text = tr::lng_status_connecting(tr::now);
+	if (fluidaHistory()) {
+		text = st::dialogsTextFont->elided(
+			text,
+			std::max(outerWidth - _rightTaken - left, 0));
+	}
+	p.drawTextLeft(left, top, outerWidth, text);
 	return true;
 }
 
@@ -875,6 +925,9 @@ QRect TopBarWidget::getMembersShowAreaGeometry() const {
 	int membersTextLeft = _leftTaken;
 	int membersTextTop = st::topBarHeight - st::topBarArrowPadding.bottom() - st::dialogsTextFont->height;
 	int membersTextWidth = _titlePeerText.maxWidth();
+	if (fluidaHistory()) {
+		accumulate_min(membersTextWidth, std::max(width() - _rightTaken - _leftTaken, 0));
+	}
 	int membersTextHeight = st::topBarHeight - membersTextTop;
 
 	return myrtlrect(membersTextLeft, membersTextTop, membersTextWidth, membersTextHeight);
@@ -1125,6 +1178,12 @@ bool TopBarWidget::communityUserpicShown() const {
 	return true;
 }
 
+bool TopBarWidget::fluidaHistory() const {
+	return Ayu::Fluida::Enabled()
+		&& _activeChat.section == Section::History
+		&& _activeChat.key.history();
+}
+
 const style::UserpicButton &TopBarWidget::infoButtonStyle() const {
 	return communityChatsListBar()
 		? st::topBarCommunityInfoButton
@@ -1193,7 +1252,7 @@ void TopBarWidget::updateInfoButtonVisibility() {
 	}
 	const auto shown = (communityChatsListBar() && !rootChatsListBar())
 		? communityUserpicShown()
-		: (_controller->adaptive().isOneColumn() || !_primaryWindow);
+		: (fluidaHistory() || _controller->adaptive().isOneColumn() || !_primaryWindow);
 	_info->setVisible(!_chooseForReportReason && shown);
 }
 
@@ -1344,7 +1403,11 @@ void TopBarWidget::updateControlsGeometry() {
 		updateSearchJumpToDateVisibility();
 	}
 
-	_rightTaken = 0;
+	const auto fluida = fluidaHistory() && !_chooseForReportReason;
+	const auto gap = fluida && (width() > st::columnMinimalWidthMain + st::fluidaChatDragWidth)
+		? st::fluidaChatActionSkip
+		: 0;
+	_rightTaken = gap;
 	if (rootChatsListBar() && _activeChat.key.folder()) {
 		const auto &toggle = st::topBarMenuToggle;
 		const auto narrowLeft = (_narrowWidth - toggle.icon.width()) / 2
@@ -1361,12 +1424,28 @@ void TopBarWidget::updateControlsGeometry() {
 	if (_menuToggle->isHidden()) {
 		_rightTaken += (_menuToggle->width() - _search->width());
 	} else {
-		_rightTaken += _menuToggle->width() + st::topBarSkip;
+		_rightTaken += _menuToggle->width() + (fluida ? 0 : st::topBarSkip);
 	}
 	_infoToggle->moveToRight(_rightTaken, otherButtonsTop);
 	if (!_infoToggle->isHidden()) {
-		_infoToggle->moveToRight(_rightTaken, otherButtonsTop);
-		_rightTaken += _infoToggle->width();
+		_rightTaken += _infoToggle->width() + gap;
+	}
+	const auto moveSearch = [&] {
+		_search->moveToRight(_rightTaken, otherButtonsTop);
+		if (!_search->isHidden()) {
+			_rightTaken += _search->width() + (fluida ? gap : st::topBarCallSkip);
+		}
+	};
+	if (fluida) {
+		moveSearch();
+	}
+	const auto video = fluida && !_animatingMode && !_call->isHidden()
+		&& (width() - _leftTaken - _rightTaken
+			>= _videoCall->width() + _call->width() + gap + st::fluidaChatNameReserve);
+	_videoCall->setVisible(video);
+	if (video) {
+		_videoCall->moveToRight(_rightTaken, otherButtonsTop);
+		_rightTaken += _videoCall->width() + gap;
 	}
 	if (!_call->isHidden() || !_groupCall->isHidden()) {
 		_call->moveToRight(_rightTaken, otherButtonsTop);
@@ -1383,9 +1462,24 @@ void TopBarWidget::updateControlsGeometry() {
 		_rightTaken += _admins->width();
 	}
 
-	_search->moveToRight(_rightTaken, otherButtonsTop);
-	if (!_search->isHidden()) {
-		_rightTaken += _search->width() + st::topBarCallSkip;
+	if (!fluida) {
+		moveSearch();
+	}
+
+	if (Platform::IsMac() && fluida && !otherButtonsTop && !_animatingMode) {
+		const auto room = width() - _leftTaken - _rightTaken
+			- st::fluidaChatNameReserve;
+		const auto drag = std::clamp(room, 0, st::fluidaChatDragWidth);
+		if (!_windowDrag) {
+			_windowDrag.create(this);
+			_windowDrag->setProperty("fluidaWindowDrag", true);
+			_windowDrag->setCursor(style::cur_default);
+		}
+		_windowDrag->setGeometryToRight(_rightTaken, 0, drag, height());
+		_windowDrag->setVisible(drag > 0);
+		_rightTaken += drag;
+	} else if (_windowDrag) {
+		_windowDrag->hide();
 	}
 
 	updateMembersShowArea();
@@ -1400,7 +1494,9 @@ void TopBarWidget::finishAnimating() {
 void TopBarWidget::setAnimatingMode(bool enabled) {
 	if (_animatingMode != enabled) {
 		_animatingMode = enabled;
-		setAttribute(Qt::WA_OpaquePaintEvent, !_animatingMode);
+		setAttribute(
+			Qt::WA_OpaquePaintEvent,
+			!_animatingMode && !(_glassSource && Ayu::ChatGlassEnabled()));
 		finishAnimating();
 	} else if (!enabled) {
 		finishAnimating();

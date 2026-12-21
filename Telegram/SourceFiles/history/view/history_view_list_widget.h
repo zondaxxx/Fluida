@@ -379,6 +379,7 @@ public:
 	std::optional<int> scrollTopForPosition(
 		Data::MessagePosition position) const;
 	Element *viewByPosition(Data::MessagePosition position) const;
+	[[nodiscard]] int itemTop(not_null<const Element*> view) const;
 	std::optional<int> scrollTopForView(not_null<Element*> view) const;
 	[[nodiscard]] bool animatedScrolling() const;
 	bool isAbovePosition(Data::MessagePosition position) const;
@@ -793,7 +794,6 @@ private:
 	std::unique_ptr<QMimeData> prepareDrag();
 	void performDrag();
 	style::cursor computeMouseCursor() const;
-	int itemTop(not_null<const Element*> view) const;
 	void repaintItem(FullMsgId itemId);
 	void repaintItem(const Element *view);
 	void repaintItem(const Element *view, QRect rect);
@@ -944,6 +944,7 @@ private:
 		not_null<const SelectedMap*> selected,
 		not_null<const Element*> view) const;
 	void applyUpdatedScrollState();
+	void unloadDistantViewParts();
 	void scrollToAnimationCallback(FullMsgId attachToId, int relativeTo);
 	[[nodiscard]] bool scrollingToBottom() const;
 	void startItemRevealAnimations();
@@ -1098,6 +1099,7 @@ private:
 	Ui::PeerUserpicView _forumThreadBarUserpicView;
 	ClickHandlerPtr _forumThreadBarLink;
 	SingleQueuedInvokation _applyUpdatedScrollState;
+	base::Timer _unloadHeavyPartsTimer;
 
 	MessagesBar _bar;
 	FullMsgId _barItemId;

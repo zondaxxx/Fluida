@@ -68,6 +68,7 @@ public:
 	~RoundVideoRecorder();
 
 	[[nodiscard]] int previewSize() const;
+	[[nodiscard]] std::pair<QRect, QImage> recordingSnapshot() const;
 	[[nodiscard]] Fn<void(Media::Capture::Chunk)> audioChunkProcessor();
 	[[nodiscard]] rpl::producer<QImage> placeholderUpdates() const;
 
@@ -105,6 +106,7 @@ private:
 	style::owned_color _gradientBg;
 	style::owned_color _gradientFg;
 	PathShiftGradient _gradient;
+	std::unique_ptr<RpWidget> _shade;
 	std::unique_ptr<RpWidget> _preview;
 	crl::object_on_queue<Private> _private;
 	anim::value _progressShown;

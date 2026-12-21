@@ -894,6 +894,7 @@ void HistoryInner::setupSwipeReplyAndBack() {
 				mapFromGlobal(event->globalPosition().toPoint()),
 				delta.x());
 		},
+		.chat = true,
 	});
 }
 
@@ -1793,7 +1794,11 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 				context.fullMessageSelected = selection.fullMessageSelected;
 				context.messageSelection = selection.messageSelection;
 				context.highlight = _widget->itemHighlight(item);
-				view->draw(p, context);
+				if (const auto reveal = _widget->itemReveal(item)) {
+					reveal->draw(p, view, context);
+				} else {
+					view->draw(p, context);
+				}
 				processPainted(view, top, height);
 			}
 			top += height;
@@ -3068,8 +3073,8 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				_dragStateItem ? _dragStateItem->fullId() : FullMsgId()));
 		return;
 	}
-	_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 	if (linkUserpicPeerId) {
+		_menu = base::make_unique_q<Ui::PopupMenu>(this, st::popupMenuWithIcons);
 		_widget->fillSenderUserpicMenu(
 			_menu.get(),
 			session->data().peer(PeerId(linkUserpicPeerId)));
@@ -3103,6 +3108,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 		return;
 	}
+	_menu = HistoryView::CreateMessageContextMenu(this);
 	const auto controller = _controller;
 	const auto canViewMessageStats = [&](HistoryItem *item) {
 		if (!item

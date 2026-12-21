@@ -1,8 +1,12 @@
-# AyuGram
+# Fluida
 
-![AyuGram Logo](.github/AyuGram.png) ![AyuChan](.github/AyuChan.png)
+<img src="Telegram/Resources/art/ayu/default/app.png" width="100" alt="Fluida">
 
 [ English  |   [Русский](README-RU.md) ]
+
+A desktop client for Telegram based on [AyuGram](https://github.com/AyuGram/AyuGramDesktop) and [Telegram Desktop](https://github.com/telegramdesktop/tdesktop).
+
+[Fluida for macOS (Russian)](docs/fluida.md)
 
 ## Features
 
@@ -14,28 +18,22 @@
 - Local Telegram Premium
 - Translator
 - Media preview & quick reaction on force click (macOS)
-- Enhanced appearance
+- Mono and Liquid Glass styles with light and dark palettes
+- Animated profile entry, message sending and optional channel post snapping
 
-And many more. Check out our [Documentation](https://docs.ayugram.one/desktop/).
+See the [AyuGram documentation](https://docs.ayugram.one/desktop/) for upstream features.
 
-<h3>
-  <details>
-    <summary>Preview</summary>
-    <table>
-      <tr>
-        <td><img src='.github/demos/demo1.png' width='268' alt='Preferences'></td>
-        <td><img src='.github/demos/demo2.png' width='268' alt='AyuGram Options'></td>
-        <td><img src='.github/demos/demo3.png' width='268' alt='Message Filters'></td>
-      </tr>
-      <tr>
-        <td><img src='.github/demos/demo4.png' width='268' alt='Appearance'></td>
-        <td><img src='.github/demos/demo5.png' width='268' alt='Chats'></td>
-      </tr>
-    </table>
-  </details>
-</h3>
+## Download
 
-## Downloads
+### macOS (Apple Silicon)
+
+Download the latest release DMG from [GitHub Releases](https://github.com/zondaxxx/Fluida/releases/latest).
+
+See the [Fluida guide](docs/fluida.md) for setup and feature details.
+
+## Upstream downloads for AyuGram
+
+The packages below install upstream AyuGram. See the [Fluida guide](docs/fluida.md) for this fork.
 
 ### Windows
 
@@ -127,9 +125,7 @@ Or follow the [official guide](https://github.com/AyuGram/AyuGramDesktop/blob/de
 
 ## Donation
 
-Enjoy using **AyuGram**? Consider sending us a tip!
-
-[Here's available methods.](https://docs.ayugram.one/donate/)
+[Support the upstream AyuGram developers](https://docs.ayugram.one/donate/)
 
 ## Credits
 

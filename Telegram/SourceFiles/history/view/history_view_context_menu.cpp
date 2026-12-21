@@ -122,6 +122,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+#include "styles/style_window.h"
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
@@ -130,6 +131,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/ui/context_menu/context_menu.h"
+#include "ayu/ui/fluida.h"
 
 
 namespace HistoryView {
@@ -2009,6 +2011,31 @@ void FillContextMenuItems(
 	}
 }
 
+base::unique_qptr<Ui::PopupMenu> CreateMessageContextMenu(
+		not_null<QWidget*> parent) {
+	if (!Ayu::Fluida::Enabled()) {
+		return base::make_unique_q<Ui::PopupMenu>(parent, st::popupMenuWithIcons);
+	}
+	const auto appearance = std::make_shared<style::PopupMenu>(
+		st::popupMenuWithIcons);
+	appearance->radius = st::fluidaFolderRadius;
+	appearance->menu.itemBgOver = st::dialogsBgActive;
+	if (anim::Disabled()
+		|| PowerSaving::On(PowerSaving::kAnimations)
+		|| PowerSaving::On(PowerSaving::kChatEffects)) {
+		appearance->showDuration = 0;
+	} else {
+		auto &reveal = appearance->animation;
+		reveal.startWidth = .78;
+		reveal.startHeight = .30;
+		reveal.fadeBg = st::windowActiveTextFg;
+		reveal.fadeOpacity = .14;
+	}
+	auto result = base::make_unique_q<Ui::PopupMenu>(parent, *appearance);
+	result->lifetime().add([appearance] {});
+	return result;
+}
+
 base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 		not_null<ListWidget*> list,
 		const ContextMenuRequest &request) {
@@ -2020,9 +2047,7 @@ base::unique_qptr<Ui::PopupMenu> FillContextMenu(
 		: QByteArray();
 	const auto hasPollOption = !pollOption.isEmpty() && item;
 
-	auto result = base::make_unique_q<Ui::PopupMenu>(
-		list,
-		st::popupMenuWithIcons);
+	auto result = CreateMessageContextMenu(list);
 
 	// Build the full message menu.
 	FillContextMenuItems(result, list, request, hasPollOption);

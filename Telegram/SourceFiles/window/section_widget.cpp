@@ -43,6 +43,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 
 
 namespace Window {
@@ -390,9 +392,10 @@ void SectionWidget::PaintBackground(
 	}
 	const auto fill = QSize(widget->width(), fillHeight);
 	PaintBackground(p, theme, fill, clip, paused);
+	Ayu::ApplyGlassTransparency(p, clip, widget);
 }
 
-void SectionWidget::PaintBackground(
+static void PaintWallpaper(
 		QPainter &p,
 		not_null<Ui::ChatTheme*> theme,
 		QSize fill,
@@ -422,7 +425,7 @@ void SectionWidget::PaintBackground(
 			p.translate(center);
 			p.rotate(cache.giftRotation);
 			p.translate(-center);
-			p.setOpacity(0.5);
+			p.setOpacity(.5 * p.opacity());
 			cache.gift->paint(p, {
 				.textColor = st::windowFg->c,
 				.size = QSize(size, size),
@@ -474,12 +477,9 @@ void SectionWidget::PaintBackground(
 		const auto fade = (state.shown < 1. && !gradient.isNull());
 		if (fade) {
 			paintCache(state.was);
-			p.setOpacity(state.shown);
+			p.setOpacity(p.opacity() * state.shown);
 		}
 		paintCache(state.now);
-		if (fade) {
-			p.setOpacity(1.);
-		}
 		return;
 	}
 	const auto &prepared = background.prepared;
@@ -519,6 +519,23 @@ void SectionWidget::PaintBackground(
 			fill,
 			prepared.size());
 		p.drawImage(rects.to, prepared, rects.from);
+	}
+}
+
+void SectionWidget::PaintBackground(
+		QPainter &p,
+		not_null<Ui::ChatTheme*> theme,
+		QSize fill,
+		QRect clip,
+		bool paused) {
+	p.save();
+	PaintWallpaper(p, theme, fill, clip, paused);
+	p.restore();
+	if (Ayu::Fluida::Enabled()) {
+		const auto dim = Ayu::Fluida::Dimming();
+		if (dim) {
+			p.fillRect(clip, QColor(0, 0, 0, 255 * dim / 100));
+		}
 	}
 }
 

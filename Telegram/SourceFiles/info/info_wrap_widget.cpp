@@ -60,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_layers.h"
 
 // AyuGram includes
+#include "ayu/ui/fluida.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -74,6 +75,9 @@ namespace Info {
 namespace {
 
 const style::InfoTopBar &TopBarStyle(Wrap wrap) {
+	if (wrap == Wrap::SettingsMenu || wrap == Wrap::SettingsDetails) {
+		return st::fluidaSettingsTopBar;
+	}
 	return (wrap == Wrap::Layer)
 		? st::infoLayerTopBar
 		: st::infoTopBar;
@@ -89,7 +93,8 @@ const style::InfoTopBar &TopBarStyle(Wrap wrap) {
 		|| (section.type() == Section::Type::Stories
 			&& controller->key().storiesAlbumId() != Stories::ArchiveId()
 			&& controller->key().storiesPeer()
-			&& controller->key().storiesPeer()->isSelf());
+			&& controller->key().storiesPeer()->isSelf()
+			&& !Ayu::Fluida::ProfileCardEnabled());
 }
 
 [[nodiscard]] bool CloseWindowRootedAt(
@@ -283,14 +288,21 @@ void WrapWidget::setupShortcuts() {
 		return _content && _content->searchAvailable();
 	};
 	const auto isSearchSettings = [=] {
-		return isSettings()
-			&& (_controller->section().settingsType()
-				== ::Settings::Search::Id());
+		if (!isSettings()) {
+			return false;
+		}
+		const auto type = _controller->section().settingsType();
+		return type == ::Settings::Search::Id()
+			|| (type == ::Settings::MainId()
+				&& Ayu::Fluida::Enabled()
+				&& _controller->parentController()->isPrimary());
 	};
 
 	Shortcuts::Requests(
 	) | rpl::filter([=] {
-		return (Core::App().activeWindow()
+		return isVisible()
+			&& wrap() != Wrap::SettingsDetails
+			&& (Core::App().activeWindow()
 				== &_controller->parentController()->window())
 			&& (requireTopBarSearch() || isSettings() || isContentSearch());
 	}) | rpl::on_next([=](not_null<Shortcuts::Request*> request) {
@@ -548,7 +560,8 @@ void WrapWidget::setupTopBarMenuToggle() {
 		addProfileCallsButton();
 	} else if (section.type() == Section::Type::Settings) {
 		addTopBarMenuButton();
-		if (section.settingsType() == ::Settings::MainId()) {
+		if (section.settingsType() == ::Settings::MainId()
+			&& (!Ayu::Fluida::Enabled() || !_controller->parentController()->isPrimary())) {
 			const auto &st = (wrap() == Wrap::Layer)
 				? st::infoLayerTopBarSearch
 				: st::infoTopBarSearch;
@@ -1348,6 +1361,11 @@ const Ui::RoundRect *WrapWidget::bottomSkipRounding() const {
 }
 
 bool WrapWidget::hasBackButton() const {
+	if (wrap() == Wrap::SettingsDetails
+		&& _controller->section().type() == Section::Type::Settings
+		&& _controller->section().settingsType() == ::Settings::InformationId()) {
+		return true;
+	}
 	return !_isSeparatedWindow
 		&& (wrap() == Wrap::Narrow || hasStackHistory());
 }

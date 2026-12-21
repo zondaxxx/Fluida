@@ -85,6 +85,7 @@ private:
 
 	QImage _topShadowCache;
 	QColor _topShadowColor;
+	rpl::lifetime _lifetime;
 
 };
 

@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
 
 
 namespace Core {
@@ -1930,7 +1931,11 @@ void Settings::resetOnLastLogout() {
 	_storiesClickTooltipHidden = false;
 	_ttlVoiceClickTooltipHidden = false;
 	const auto srDisabled = readPref<bool>(kScreenReaderModeDisabledKey);
+	const auto styleChosen = readPref<bool>(Ayu::Fluida::kStyleChosen);
 	_prefs.clear();
+	if (styleChosen) {
+		writePref<bool>(Ayu::Fluida::kStyleChosen, true);
+	}
 	if (srDisabled) {
 		writePref<bool>(kScreenReaderModeDisabledKey, true);
 	}

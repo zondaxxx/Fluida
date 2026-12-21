@@ -47,6 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/ayu_state.h"
+#include "ayu/ui/fluida.h"
 #include "data/data_session.h"
 #include "data/data_stories.h"
 #include "data/data_story.h"
@@ -265,9 +266,10 @@ void Controller::setupSideBar() {
 		sideBarChanged();
 	}, _sessionController->lifetime());
 
-	if (_sessionController->session().settings().dialogsFiltersEnabled()
-		&& _sessionController->enoughSpaceForFilters()
-		&& !Core::App().settings().chatFiltersHorizontal()) {
+	if (_sessionController->enoughSpaceForFilters()
+		&& (Ayu::Fluida::Enabled()
+			|| (_sessionController->session().settings().dialogsFiltersEnabled()
+				&& !Core::App().settings().chatFiltersHorizontal()))) {
 		_sessionController->toggleFiltersMenu(true);
 	} else {
 		sideBarChanged();

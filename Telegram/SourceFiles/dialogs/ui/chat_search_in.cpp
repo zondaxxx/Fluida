@@ -20,6 +20,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 #include "styles/style_window.h"
 
+// AyuGram includes
+#include "ayu/ui/liquid_glass.h"
+
+
 namespace Dialogs {
 namespace {
 
@@ -344,8 +348,13 @@ void ChatSearchIn::showMenu() {
 void ChatSearchIn::paintEvent(QPaintEvent *e) {
 	auto p = Painter(this);
 	const auto top = QRect(0, 0, width(), st::searchedBarHeight);
-	p.fillRect(top, st::searchedBarBg);
-	p.fillRect(rect().translated(0, st::searchedBarHeight), st::dialogsBg);
+	const auto glass = Ayu::LiquidGlassActive(this);
+	p.fillRect(top, glass
+		? Ayu::GlassTint(st::searchedBarBg->c, 130)
+		: st::searchedBarBg->c);
+	p.fillRect(rect().translated(0, st::searchedBarHeight), glass
+		? Ayu::GlassTint(st::dialogsBg->c, 88)
+		: st::dialogsBg->c);
 
 	p.setFont(st::searchedBarFont);
 	p.setPen(st::searchedBarFg);

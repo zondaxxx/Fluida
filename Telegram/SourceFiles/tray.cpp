@@ -28,8 +28,8 @@ namespace Core {
 QString TrayIconToolTip() {
 	const auto counter = Core::App().unreadBadge();
 	return (counter > 0)
-		? u"%1 (%2)"_q.arg(AppName.utf16()).arg(counter)
-		: AppName.utf16();
+		? u"%1 (%2)"_q.arg(AppDisplayName.utf16()).arg(counter)
+		: AppDisplayName.utf16();
 }
 
 Tray::Tray() {
@@ -103,7 +103,7 @@ void Tray::rebuildMenu() {
 				? tr::lng_minimize_to_tray(tr::now)
 				: tr::lng_open_from_tray(tr::now).replace(
 					u"Telegram"_q,
-					u"AyuGram"_q);
+					AppDisplayName.utf16());
 		});
 
 		_tray.addAction(
@@ -165,7 +165,7 @@ void Tray::rebuildMenu() {
 	) | rpl::map([] {
 		return tr::lng_quit_from_tray(tr::now).replace(
 			u"Telegram"_q,
-			u"AyuGram"_q);
+			AppDisplayName.utf16());
 	});
 	_tray.addAction(std::move(quitText), [] { Core::Quit(); });
 

@@ -164,6 +164,17 @@ set(ayugram_files
         ayu/utils/rc_manager.h
         ayu/ui/ayu_logo.cpp
         ayu/ui/ayu_logo.h
+        ayu/ui/fluida.cpp
+        ayu/ui/fluida.h
+        ayu/ui/fluida_page.cpp
+        ayu/ui/fluida_page.h
+        ayu/ui/fluida_profile.cpp
+        ayu/ui/fluida_profile.h
+        ayu/ui/fluida_text.h
+        ayu/ui/fluida_welcome.cpp
+        ayu/ui/fluida_welcome.h
+        ayu/ui/liquid_glass.cpp
+        ayu/ui/liquid_glass.h
         ayu/ui/toasts.cpp
         ayu/ui/toasts.h
         ayu/ui/ayu_userpic.cpp
@@ -180,6 +191,8 @@ set(ayugram_files
         ayu/ui/utils/itunes_search.h
         ayu/ui/settings/ayu_builder.cpp
         ayu/ui/settings/ayu_builder.h
+        ayu/ui/settings/fluida_picker.cpp
+        ayu/ui/settings/fluida_picker.h
         ayu/ui/settings/settings_appearance.cpp
         ayu/ui/settings/settings_appearance.h
         ayu/ui/settings/settings_ayu_utils.cpp
@@ -3099,6 +3112,7 @@ endif()
 nice_target_sources(Telegram ${res_loc}
 PRIVATE
     qrc/ayu/ayu.qrc
+    qrc/ayu/fluida.qrc
 
     qrc/emoji_1.qrc
     qrc/emoji_2.qrc
@@ -3134,6 +3148,10 @@ if (APPLE AND NOT build_macstore)
 endif()
 
 if (WIN32)
+    set_source_files_properties("${res_loc}/winrc/Telegram.rc" PROPERTIES
+        OBJECT_DEPENDS "${res_loc}/art/ayu/default/app_icon.ico"
+    )
+
     # message(${CMAKE_GENERATOR})
     # mt.exe -manifest "${res_loc}/winrc/Telegram.manifest" "-inputresource:\"$<TARGET_FILE:Telegram>\";#1" "-outputresource:\"$<TARGET_FILE:Telegram>\";#1" >NUL
     # set(hash_symbol "#")
@@ -3181,7 +3199,7 @@ elseif (APPLE)
     target_link_frameworks_weak(Telegram PRIVATE UserNotifications)
 
     set(icons_path ${CMAKE_CURRENT_SOURCE_DIR}/Telegram/Images.xcassets)
-    if (CMAKE_GENERATOR STREQUAL Xcode)
+    if (CMAKE_GENERATOR STREQUAL Xcode AND XCODE_VERSION VERSION_GREATER_EQUAL 26)
         set(ayugram_icons
             Default
             Alt
@@ -3203,8 +3221,14 @@ elseif (APPLE)
                     XCODE_EXPLICIT_FILE_TYPE "folder.iconcomposer.icon"
             )
         endforeach()
+        set_target_properties(Telegram PROPERTIES
+            XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon-Default
+            XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES "AppIcon-Alt AppIcon-Discord AppIcon-Spotify AppIcon-Extera AppIcon-Nothing AppIcon-Bard AppIcon-Yaplus AppIcon-Win95 AppIcon-Chibi AppIcon-Chibi2 AppIcon-Extera2"
+            XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS YES
+        )
     else()
         set(icon_path ${icons_path}/Icon.iconset)
+        file(GLOB icon_files CONFIGURE_DEPENDS "${icon_path}/*.png")
         find_program(ICONUTIL iconutil)
         find_program(PNG2ICNS png2icns)
         if (ICONUTIL)
@@ -3215,6 +3239,7 @@ elseif (APPLE)
                     --convert icns
                     --output AppIcon-Default.icns
                     ${icon_path}
+                DEPENDS ${icon_files}
             )
         elseif (PNG2ICNS)
             add_custom_command(
@@ -3227,11 +3252,14 @@ elseif (APPLE)
                     ${icon_path}/icon_128x128.png
                     ${icon_path}/icon_256x256.png
                     ${icon_path}/icon_512x512.png
+                DEPENDS ${icon_files}
             )
         endif()
         if (ICONUTIL OR PNG2ICNS)
             set_source_files_properties(AppIcon-Default.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
             target_add_resource(Telegram AppIcon-Default.icns)
+        else()
+            message(WARNING "Cannot generate AppIcon-Default.icns without iconutil or png2icns.")
         endif()
     endif()
 
@@ -3307,12 +3335,12 @@ if (build_macstore)
     )
 else()
     if (CMAKE_GENERATOR STREQUAL Xcode)
-        set(bundle_identifier "one.ayugram.AyuGramDesktop$<$<CONFIG:Debug>:Debug>")
+        set(bundle_identifier "local.liquidgram.fluida.mono$<$<CONFIG:Debug>:Debug>")
     else()
-        set(bundle_identifier "one.ayugram.AyuGramDesktop")
+        set(bundle_identifier "local.liquidgram.fluida.mono")
     endif()
     set(bundle_entitlements "Telegram.entitlements")
-    set(output_name "AyuGram")
+    set(output_name "Fluida")
 endif()
 
 if (CMAKE_GENERATOR STREQUAL Xcode)
@@ -3329,9 +3357,6 @@ set_target_properties(Telegram PROPERTIES
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER ${bundle_identifier}
     XCODE_ATTRIBUTE_CURRENT_PROJECT_VERSION ${desktop_app_version_string}
     XCODE_ATTRIBUTE_PRODUCT_NAME ${output_name}
-    XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon-Default
-    XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES "AppIcon-Alt AppIcon-Discord AppIcon-Spotify AppIcon-Extera AppIcon-Nothing AppIcon-Bard AppIcon-Yaplus AppIcon-Win95 AppIcon-Chibi AppIcon-Chibi2 AppIcon-Extera2"
-    XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS YES
     XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME YES
     XCODE_ATTRIBUTE_COMBINE_HIDPI_IMAGES YES
     XCODE_ATTRIBUTE_COPY_PHASE_STRIP NO
@@ -3372,7 +3397,7 @@ get_property(is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 if (APPLE
     OR is_multi_config
     OR NOT CMAKE_EXECUTABLE_SUFFIX STREQUAL ""
-    OR NOT "${output_name}" STREQUAL "AyuGram")
+    OR NOT "${output_name}" STREQUAL "Fluida")
     set(output_folder ${CMAKE_BINARY_DIR})
 else()
     set(output_folder ${CMAKE_BINARY_DIR}/bin)

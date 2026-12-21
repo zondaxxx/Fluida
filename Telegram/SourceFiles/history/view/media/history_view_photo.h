@@ -54,6 +54,7 @@ public:
 	PhotoData *getPhoto() const override {
 		return _data;
 	}
+	[[nodiscard]] static Photo *Opening();
 	void showPhoto(FullMsgId id);
 
 	void paintUserpicFrame(
