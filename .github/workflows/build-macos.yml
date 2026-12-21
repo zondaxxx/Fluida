@@ -237,13 +237,13 @@ jobs:
         id: cache-opus-dred
         uses: actions/cache@v4
         with:
-          path: ${{ env.LibrariesPath }}/local/opus-dred-1.6.1
-          key: ${{ runner.OS }}-opus-dred-1.6.1-${{ env.CACHE_KEY }}
+          path: ${{ env.LibrariesPath }}/opus-dred-1.6.1/local
+          key: ${{ runner.OS }}-opus-dred-1.6.1-v2-${{ env.CACHE_KEY }}
           save-always: true
 
       - name: Build Opus (DRED)
         if: steps.cache-opus-dred.outputs.cache-hit != 'true'
-        run: zsh "$REPO_NAME/tools/build_fluida_opus.zsh" "$LibrariesPath/local/opus-dred-1.6.1"
+        run: zsh "$REPO_NAME/tools/build_fluida_opus.zsh" "$LibrariesPath/opus-dred-1.6.1"
 
       - name: Build Fluida
         run: |
@@ -259,7 +259,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DTDESKTOP_API_ID="$API_ID" \
             -DTDESKTOP_API_HASH="$API_HASH" \
-            -DFLUIDA_OPUS_LIBRARY="$LibrariesPath/local/opus-dred-1.6.1/local/lib/libopus.0.dylib" \
+            -DFLUIDA_OPUS_LIBRARY:FILEPATH="$LibrariesPath/opus-dred-1.6.1/local/lib/libopus.0.dylib" \
             -DDESKTOP_APP_DISABLE_AUTOUPDATE=ON \
             -DDESKTOP_APP_DISABLE_CRASH_REPORTS=ON
           cmake --build build --parallel
@@ -269,6 +269,13 @@ jobs:
           test -s "$APP_BUNDLE/Contents/Resources/AppIcon-Default.icns"
           echo "Packaging $APP_BUNDLE"
           macdeployqt "$APP_BUNDLE"
+          DRED_OPUS="$LibrariesPath/opus-dred-1.6.1/local/lib/libopus.0.dylib"
+          BUNDLED_OPUS="$APP_BUNDLE/Contents/Frameworks/libopus.0.dylib"
+          if ! python3 -c "from ctypes import CDLL; import sys; assert CDLL(sys.argv[1]).opus_dred_get_size() > 0" "$BUNDLED_OPUS" 2>/dev/null; then
+            cp -f "$DRED_OPUS" "$BUNDLED_OPUS"
+            chmod u+w "$BUNDLED_OPUS"
+            install_name_tool -id "@executable_path/../Frameworks/libopus.0.dylib" "$BUNDLED_OPUS"
+          fi
           codesign --force --deep --sign - "$APP_BUNDLE"
           codesign --verify --deep --strict "$APP_BUNDLE"
           python3 - "$APP_BUNDLE/Contents/Frameworks/libopus.0.dylib" <<'PY'
@@ -299,10 +306,10 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           DMG="${{ env.REPO_NAME }}/Fluida-macOS-arm64.dmg"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$DMG" --clobber
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DMG" -R "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$DMG" \
+            gh release create "$TAG" "$DMG" -R "$GITHUB_REPOSITORY" \
               --title "Fluida ${TAG}" \
               --notes "First macOS Apple Silicon (arm64) production release of Fluida (Mono & Liquid Glass)."
           fi
