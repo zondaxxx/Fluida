@@ -1,152 +1,147 @@
-# Fluida
+<div align="center">
 
-<img src="Telegram/Resources/art/ayu/default/app.png" width="100" alt="Fluida">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/fluida/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/fluida/hero-light.svg">
+  <img alt="Fluida — Mono and Liquid Glass Telegram Client for macOS" src="docs/assets/fluida/hero-dark.svg" width="100%">
+</picture>
 
-[ English  |   [Русский](README-RU.md) ]
+<br>
 
-A desktop client for Telegram based on [AyuGram](https://github.com/AyuGram/AyuGramDesktop) and [Telegram Desktop](https://github.com/telegramdesktop/tdesktop).
+**English** &nbsp;·&nbsp; [Русский](README-RU.md)
 
-[Fluida for macOS (Russian)](docs/fluida.md)
+<br>
+
+[![Release](https://img.shields.io/github/v/release/zondaxxx/Fluida?style=for-the-badge&color=D6FA59&labelColor=111318&label=RELEASE)](https://github.com/zondaxxx/Fluida/releases/latest)
+[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20(arm64)-85CBFF?style=for-the-badge&logo=apple&logoColor=white&labelColor=111318)](https://github.com/zondaxxx/Fluida/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/zondaxxx/Fluida/build-macos.yml?style=for-the-badge&labelColor=111318&label=BUILD)](https://github.com/zondaxxx/Fluida/actions/workflows/build-macos.yml)
+[![License](https://img.shields.io/badge/License-GPL--3.0-B4A5FF?style=for-the-badge&labelColor=111318)](LICENSE)
+
+<br>
+
+A refined desktop Telegram client crafted with **Mono** surfaces, native macOS **Liquid Glass** (`NSGlassEffectView`), fluid motion, and thoughtful privacy controls.
+
+<br>
+
+[**Download latest macOS DMG**](https://github.com/zondaxxx/Fluida/releases/latest) &nbsp;·&nbsp; [macOS Guide (RU)](docs/fluida.md) &nbsp;·&nbsp; [Motion & Demos](#motion--gestures) &nbsp;·&nbsp; [Features](#features)
+
+</div>
+
+<p align="center">
+  <img src="docs/assets/fluida/accent-bar.svg" width="100%" alt="">
+</p>
+
+## Two Signatures: Mono & Liquid Glass
+
+Switch effortlessly between dense, high-contrast **Mono** surfaces and native translucent **Liquid Glass** panels — paired with Light, Dark, or Auto system palettes and 7 built-in accent colors.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/preview-mono.webp" alt="Fluida Mono theme" width="100%">
+      <br><sub><b>Mono</b> — solid obsidian &amp; light surfaces, crisp lime contrast, halftone profile cover</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/preview-glass.webp" alt="Fluida Liquid Glass theme" width="100%">
+      <br><sub><b>Liquid Glass</b> — native <code>NSGlassEffectView</code> translucency, hairline borders &amp; frosted bars</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/preview-profile.webp" alt="Fluida Fullscreen Profile" width="100%">
+      <br><sub><b>Fullscreen Profile</b> — halftone cover art, music, stories, archive &amp; gifts in one view</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/preview-settings.webp" alt="Fluida Split Settings" width="100%">
+      <br><sub><b>Split Settings &amp; Multi-Account</b> — unified sidebar navigation &amp; instant account switcher</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/assets/fluida/accent-bar.svg" width="100%" alt="">
+</p>
+
+## Motion & Gestures
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/demo-chat.webp" alt="Fluid message sending animation" width="100%">
+      <br><sub><b>Fluid Message Sending</b> — arc-flight text, voice waveform morph &amp; video circle transition</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/demo-gestures.webp" alt="Trackpad gestures animation" width="100%">
+      <br><sub><b>Trackpad Gestures</b> — two-finger swipe-to-reply ring, context menu &amp; smooth media zoom</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/demo-calls.webp" alt="Mono incoming audio call animation" width="100%">
+      <br><sub><b>Mono Audio Calls</b> — voice-reactive dotted halo expanding around the caller avatar</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/fluida/demo-onboarding.webp" alt="Login to profile reveal animation" width="100%">
+      <br><sub><b>Onboarding &amp; Profile Reveal</b> — dotted wave transition folding into the profile cover</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub><i>Demos recorded offline using synthetic accounts and sample media.</i></sub></p>
+
+<p align="center">
+  <img src="docs/assets/fluida/accent-bar.svg" width="100%" alt="">
+</p>
 
 ## Features
 
-- Full ghost mode (flexible)
-- Messages history
-- Anti-recall
-- Font customization
-- Streamer mode
-- Local Telegram Premium
-- Translator
-- Media preview & quick reaction on force click (macOS)
-- Mono and Liquid Glass styles with light and dark palettes
-- Animated profile entry, message sending and optional channel post snapping
+| Design & Motion | Privacy & Power Tools |
+| :--- | :--- |
+| **Mono & Liquid Glass** panel styles with independent palette switching | **Flexible Ghost Mode** with granular read/typing/online controls |
+| **Light / Dark / Auto** synced with macOS appearance & saved wallpapers | **Message History** for deleted and edited messages |
+| **7 built-in accent colors** & **3 wallpapers** with `0–80%` dimming | **Streamer Mode** hiding account menus & badges on capture |
+| **Optional channel post snapping** for comfortable reading | **Local Telegram Premium** unlocks & visual customization |
+| **Force Click** media preview & quick reaction on Mac trackpads | **Built-in Translator**, custom fonts & local message filters |
+| **Respects Reduce Motion & Power Saving** automatically | **Quick Multi-Account Switcher** (`⌘ + Click` opens in separate window) |
 
-See the [AyuGram documentation](https://docs.ayugram.one/desktop/) for upstream features.
+<p align="center">
+  <img src="docs/assets/fluida/accent-bar.svg" width="100%" alt="">
+</p>
 
-## Download
+## Install on macOS (Apple Silicon)
 
-### macOS (Apple Silicon)
-
-Download the latest release DMG from [GitHub Releases](https://github.com/zondaxxx/Fluida/releases/latest).
-
-See the [Fluida guide](docs/fluida.md) for setup and feature details.
-
-## Upstream downloads for AyuGram
-
-The packages below install upstream AyuGram. See the [Fluida guide](docs/fluida.md) for this fork.
-
-### Windows
-
-#### Official
-
-You can download prebuilt Windows binary from [Releases tab](https://github.com/AyuGram/AyuGramDesktop/releases) or from
-the [Telegram channel](https://t.me/AyuGramReleases).
-
-#### Winget
+1. Download **`Fluida-macOS-arm64.dmg`** from [GitHub Releases](https://github.com/zondaxxx/Fluida/releases/latest).
+2. Open the DMG and drag **`Fluida.app`** into **`Applications`**.
+3. The build is ad-hoc signed without Apple notarization. If macOS blocks the first launch, right-click **`Fluida.app`** → **Open**, or run:
 
 ```bash
-winget install RadolynLabs.AyuGramDesktop
+xattr -dr com.apple.quarantine /Applications/Fluida.app
 ```
 
-#### Scoop
+> Detailed walkthrough of navigation, gestures, wallpapers, and portable mode is available in the [macOS Guide (Russian)](docs/fluida.md).
 
-```bash
-scoop bucket add extras
-scoop install ayugram
+<details>
+<summary><b>Build from source</b></summary>
+
+<br>
+
+With a configured Debug Ninja tree in `out/cache/ninja` on Apple Silicon macOS:
+
+```zsh
+zsh tools/build_fluida_mac.zsh
 ```
 
-#### Self-built
+The script builds Opus with DRED support, compiles Fluida, bundles libraries and Qt plugins, verifies the ad-hoc signature, and outputs the packaged app under `out/Fluida/`. See [docs/fluida.md](docs/fluida.md) for details.
 
-Follow [official guide](https://github.com/AyuGram/AyuGramDesktop/blob/dev/docs/building-win.md) if you want to
-build by yourself.
+</details>
 
-### macOS
+<p align="center">
+  <img src="docs/assets/fluida/accent-bar.svg" width="100%" alt="">
+</p>
 
-#### Official
+## Credits & License
 
-You can download prebuilt macOS package from [Releases tab](https://github.com/AyuGram/AyuGramDesktop/releases).
-
-#### Homebrew
-
-```bash
-brew install --cask ayugram
-```
-
-### Arch Linux
-
-#### From source (recommended)
-
-Install `ayugram-desktop` from [AUR](https://aur.archlinux.org/packages/ayugram-desktop).
-
-#### Prebuilt binaries
-
-Install `ayugram-desktop-bin` from [AUR](https://aur.archlinux.org/packages/ayugram-desktop-bin).
-
-Note: these binaries aren't officially maintained by us.
-
-### NixOS
-
-#### Flake (recommended)
-
-Install `ayugram-desktop` from [ndfined-crp/ayugram-desktop](https://github.com/ndfined-crp/ayugram-desktop)
-
-#### Nixpkgs
-
-Install `ayugram-desktop` from [nixpkgs](https://search.nixos.org/packages?channel=unstable&show=ayugram-desktop)
-
-### ALT Linux
-
-[Sisyphus](https://packages.altlinux.org/en/sisyphus/srpms/ayugram-desktop/)
-
-### Gentoo Linux
-
-See [this repository](https://codeberg.org/OverLessArtem/ayugram-ebuild-gentoo) for installation manual.
-
-### Void Linux
-See [this repository](https://codeberg.org/OverLessArtem/ayugram-template-void) for installation manual.
-
-### EPM
-
-`epm play ayugram`
-
-### Fedora
-
-From [RPM Fusion](https://admin.rpmfusion.org/pkgdb/package/free/ayugram-desktop/) repository.
-
-```bash
-dnf install ayugram-desktop
-```
-
-### Any other Linux distro
-
-Flatpak: https://github.com/0FL01/AyuGramDesktop-flatpak
-
-Or follow the [official guide](https://github.com/AyuGram/AyuGramDesktop/blob/dev/docs/building-linux.md).
-
-## Donation
-
-[Support the upstream AyuGram developers](https://docs.ayugram.one/donate/)
-
-## Credits
-
-### Telegram clients
-
-- [Telegram Desktop](https://github.com/telegramdesktop/tdesktop)
-- [Kotatogram](https://github.com/kotatogram/kotatogram-desktop)
-- [64Gram](https://github.com/TDesktop-x64/tdesktop)
-- [Forkgram](https://github.com/forkgram/tdesktop)
-
-### Libraries used
-
-- [JSON for Modern C++](https://github.com/nlohmann/json)
-- [SQLite](https://github.com/sqlite/sqlite)
-- [sqlite_orm](https://github.com/fnc12/sqlite_orm)
-- [androidx sources](https://github.com/androidx/androidx)
-
-### Icons
-
-- [Solar Icon Set](https://www.figma.com/community/file/1166831539721848736)
-
-### Bots
-
-- [TelegramDB](https://t.me/tgdatabase) for username lookup by ID (until closing free inline mode at 2 April 2026)
+- Built on [Telegram Desktop](https://github.com/telegramdesktop/tdesktop).
+- Libraries: `nlohmann/json`, `SQLite`, `sqlite_orm`, `Opus (DRED)`.
+- Icons: [Solar Icon Set](https://www.figma.com/community/file/1166831539721848736).
+- Distributed under the [GPL-3.0 License](LICENSE).

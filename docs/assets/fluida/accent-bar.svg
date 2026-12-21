@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 18" width="1200" height="18" aria-hidden="true">
+  <defs>
+    <clipPath id="track">
+      <rect x="0" y="7" width="1200" height="4" rx="2"/>
+    </clipPath>
+    <linearGradient id="flow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#D6FA59"/>
+      <stop offset="16%" stop-color="#FFCA65"/>
+      <stop offset="32%" stop-color="#FF8773"/>
+      <stop offset="48%" stop-color="#FFA6C2"/>
+      <stop offset="64%" stop-color="#B4A5FF"/>
+      <stop offset="80%" stop-color="#85CBFF"/>
+      <stop offset="92%" stop-color="#68E2C2"/>
+      <stop offset="100%" stop-color="#D6FA59"/>
+    </linearGradient>
+    <style>
+      @keyframes slide {
+        0% { transform: translateX(0px); }
+        100% { transform: translateX(-1200px); }
+      }
+      .strip {
+        animation: slide 9s linear infinite;
+      }
+    </style>
+  </defs>
+  <g clip-path="url(#track)">
+    <g class="strip">
+      <rect x="0" y="7" width="1200" height="4" fill="url(#flow)"/>
+      <rect x="1200" y="7" width="1200" height="4" fill="url(#flow)"/>
+    </g>
+  </g>
+</svg>

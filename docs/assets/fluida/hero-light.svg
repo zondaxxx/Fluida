@@ -1,0 +1,186 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Fluida — Mono and Liquid Glass Telegram Client for macOS">
+  <defs>
+    <clipPath id="card">
+      <rect x="0" y="0" width="1200" height="340" rx="28"/>
+    </clipPath>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F6F8FC"/>
+      <stop offset="55%" stop-color="#EEF2F9"/>
+      <stop offset="100%" stop-color="#F3F6FB"/>
+    </linearGradient>
+    <radialGradient id="orbLime" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#D6FA59" stop-opacity="0.58"/>
+      <stop offset="65%" stop-color="#D6FA59" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#D6FA59" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbViolet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#B4A5FF" stop-opacity="0.50"/>
+      <stop offset="65%" stop-color="#B4A5FF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#B4A5FF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbSky" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#85CBFF" stop-opacity="0.48"/>
+      <stop offset="65%" stop-color="#85CBFF" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#85CBFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="orbMint" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#68E2C2" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#68E2C2" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#68E2C2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glassSurface" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.78"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="borderGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#111318" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#85CBFF" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="shimmerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0E1117"/>
+      <stop offset="72%" stop-color="#1F2937"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <pattern id="halftone" x="0" y="0" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.4" fill="#111318" fill-opacity="0.14"/>
+      <circle cx="12" cy="12" r="1.0" fill="#6366F1" fill-opacity="0.16"/>
+    </pattern>
+    <radialGradient id="halftoneMaskGrad" cx="82%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="70%" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="halftoneMask">
+      <rect x="0" y="0" width="1200" height="340" fill="url(#halftoneMaskGrad)"/>
+    </mask>
+    <linearGradient id="planeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#111318" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="0.88"/>
+    </linearGradient>
+    <filter id="blurOrb" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="32"/>
+    </filter>
+    <clipPath id="innerCard">
+      <rect x="44" y="38" width="1112" height="264" rx="22"/>
+    </clipPath>
+    <style>
+      .title {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Inter, Helvetica, Arial, sans-serif;
+        font-size: 74px;
+        font-weight: 800;
+        letter-spacing: -2.2px;
+      }
+      .subtitle {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif;
+        font-size: 21px;
+        font-weight: 500;
+        fill: #4B5563;
+        letter-spacing: -0.2px;
+      }
+      .pill-text {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif;
+        font-size: 13px;
+        font-weight: 600;
+        fill: #1F2937;
+        letter-spacing: 0.2px;
+      }
+      @keyframes driftA {
+        0%, 100% { transform: translate(0px, 0px) scale(1); }
+        50% { transform: translate(42px, 24px) scale(1.08); }
+      }
+      @keyframes driftB {
+        0%, 100% { transform: translate(0px, 0px) scale(1); }
+        50% { transform: translate(-38px, -22px) scale(1.1); }
+      }
+      @keyframes driftC {
+        0%, 100% { transform: translate(0px, 0px) scale(1); }
+        50% { transform: translate(26px, -28px) scale(1.06); }
+      }
+      @keyframes breathe {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 0.85; }
+      }
+      @keyframes shimmer {
+        0% { transform: translateX(-460px) skewX(-22deg); }
+        60%, 100% { transform: translateX(1320px) skewX(-22deg); }
+      }
+      @keyframes floatPlane {
+        0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+        50% { transform: translate(6px, -9px) rotate(-2deg); }
+      }
+      @keyframes dotPulse {
+        0%, 100% { transform: scale(1); opacity: 0.78; }
+        50% { transform: scale(1.38); opacity: 1; }
+      }
+      .orb-a { animation: driftA 11s ease-in-out infinite; transform-origin: 210px 90px; }
+      .orb-b { animation: driftB 13s ease-in-out infinite; transform-origin: 960px 140px; }
+      .orb-c { animation: driftC 12s ease-in-out infinite; transform-origin: 640px 280px; }
+      .orb-d { animation: driftA 14s ease-in-out infinite reverse; transform-origin: 1030px 270px; }
+      .dots-bg { animation: breathe 6.5s ease-in-out infinite; }
+      .shimmer { animation: shimmer 7.5s ease-in-out infinite; }
+      .plane { animation: floatPlane 6s ease-in-out infinite; transform-origin: 960px 170px; }
+      .accent-dot { transform-box: fill-box; transform-origin: center; animation: dotPulse 3.6s ease-in-out infinite; }
+      .d1 { animation-delay: 0s; }
+      .d2 { animation-delay: 0.35s; }
+      .d3 { animation-delay: 0.7s; }
+      .d4 { animation-delay: 1.05s; }
+      .d5 { animation-delay: 1.4s; }
+      .d6 { animation-delay: 1.75s; }
+      .d7 { animation-delay: 2.1s; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect x="0" y="0" width="1200" height="340" fill="url(#bg)"/>
+
+    <g filter="url(#blurOrb)">
+      <circle class="orb-a" cx="210" cy="90" r="210" fill="url(#orbLime)"/>
+      <circle class="orb-b" cx="950" cy="120" r="240" fill="url(#orbViolet)"/>
+      <circle class="orb-c" cx="630" cy="295" r="200" fill="url(#orbSky)"/>
+      <circle class="orb-d" cx="1020" cy="275" r="175" fill="url(#orbMint)"/>
+    </g>
+
+    <rect class="dots-bg" x="0" y="0" width="1200" height="340" fill="url(#halftone)" mask="url(#halftoneMask)"/>
+
+    <rect x="44" y="38" width="1112" height="264" rx="22" fill="url(#glassSurface)" stroke="url(#borderGlow)" stroke-width="1.25"/>
+
+    <g clip-path="url(#innerCard)">
+      <rect class="shimmer" x="0" y="38" width="220" height="264" fill="url(#shimmerGrad)"/>
+    </g>
+
+    <!-- Status pill -->
+    <rect x="92" y="76" width="334" height="30" rx="15" fill="#111318" fill-opacity="0.06" stroke="#111318" fill-rule="evenodd" stroke-opacity="0.12" stroke-width="1"/>
+    <circle cx="110" cy="91" r="4.5" fill="#7FA800"/>
+    <text class="pill-text" x="125" y="96">macOS Apple Silicon · Native NSGlassEffectView</text>
+
+    <!-- Brand title & subtitle -->
+    <text class="title" x="90" y="185" fill="url(#titleGrad)">Fluida</text>
+    <text class="subtitle" x="92" y="224">Mono &amp; Liquid Glass Telegram Client for macOS</text>
+
+    <!-- 7 Fluida accents -->
+    <g>
+      <circle class="accent-dot d1" cx="100" cy="262" r="5.5" fill="#A3CC00"/>
+      <circle class="accent-dot d2" cx="122" cy="262" r="5.5" fill="#E6A82E"/>
+      <circle class="accent-dot d3" cx="144" cy="262" r="5.5" fill="#F06A54"/>
+      <circle class="accent-dot d4" cx="166" cy="262" r="5.5" fill="#E67FA3"/>
+      <circle class="accent-dot d5" cx="188" cy="262" r="5.5" fill="#8B78E6"/>
+      <circle class="accent-dot d6" cx="210" cy="262" r="5.5" fill="#4BA3E3"/>
+      <circle class="accent-dot d7" cx="232" cy="262" r="5.5" fill="#32BA98"/>
+    </g>
+
+    <!-- Frosted emblem on the right -->
+    <g class="plane">
+      <rect x="888" y="96" width="152" height="152" rx="40" fill="#FFFFFF" fill-opacity="0.65" stroke="#FFFFFF" stroke-opacity="0.95" stroke-width="1.5"/>
+      <rect x="900" y="108" width="128" height="128" rx="32" fill="#85CBFF" fill-opacity="0.14" stroke="#111318" stroke-opacity="0.08" stroke-width="1"/>
+      <path d="M1006 138L922 171.5C917.5 173.3 917.7 179.7 922.3 181.2L945.5 188.6L992.2 156.4C993.9 155.2 995.8 157.4 994.3 158.9L955.8 195.4L954.1 217.5C954 219.6 956.4 220.9 958.1 219.6L972.3 207.2L993.1 222.5C996.4 224.9 1001.1 223.1 1001.9 219.1L1014.3 144.8C1015 140.4 1010.3 136.3 1006 138Z" fill="url(#planeGrad)"/>
+    </g>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="27.25" fill="none" stroke="#111318" stroke-opacity="0.08" stroke-width="1.5"/>
+</svg>
