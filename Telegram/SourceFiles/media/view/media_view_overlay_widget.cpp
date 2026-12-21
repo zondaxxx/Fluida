@@ -223,6 +223,7 @@ template <typename List>
 
 constexpr auto kPreloadCount = 3;
 constexpr auto kReleaseMediaDelay = crl::time(2500);
+constexpr auto kRetireOverlayDelay = crl::time(20000);
 constexpr auto kMaxZoomLevel = 7; // x8
 constexpr auto kZoomToScreenLevel = 1024;
 constexpr auto kPinchZoomStep = 0.25;
@@ -713,6 +714,13 @@ OverlayWidget::OverlayWidget()
 , _releaseMediaTimer([=] {
 	if (isHidden() && !_retireProtectedWindow) {
 		_releaseMediaRequests.fire({});
+	}
+})
+, _retireOverlayTimer([=] {
+	if (isHidden()
+		&& !_retireProtectedWindow
+		&& Ayu::Fluida::MemorySaverEnabled()) {
+		Core::App().retireIdleMediaView();
 	}
 })
 , _widget(_surface->rpWidget())
@@ -4900,6 +4908,11 @@ void OverlayWidget::hide() {
 	applyHideWindowWorkaround();
 	_window->hide();
 	_releaseMediaTimer.callOnce(kReleaseMediaDelay);
+	if (Ayu::Fluida::MemorySaverEnabled()) {
+		_retireOverlayTimer.callOnce(kRetireOverlayDelay);
+	} else {
+		_retireOverlayTimer.cancel();
+	}
 	if (Platform::IsWayland()) {
 		if (const auto handle = _window->windowHandle()) {
 			handle->destroy();
@@ -4937,6 +4950,7 @@ void OverlayWidget::activate() {
 }
 
 void OverlayWidget::show(OpenRequest request) {
+	_retireOverlayTimer.cancel();
 	const auto story = request.story();
 	const auto document = story ? story->document() : request.document();
 	const auto photo = story ? story->photo() : request.photo();
@@ -5429,6 +5443,7 @@ void OverlayWidget::displayFinished(anim::activation activation) {
 
 void OverlayWidget::showAndActivate() {
 	_releaseMediaTimer.cancel();
+	_retireOverlayTimer.cancel();
 	_body->show();
 	initNormalGeometry();
 	if (_windowed || Platform::IsMac()) {

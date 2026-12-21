@@ -679,6 +679,7 @@ private:
 	rpl::event_stream<> _releaseMediaRequests;
 	const std::unique_ptr<Ui::RpWidgetWrap> _surface;
 	base::Timer _releaseMediaTimer;
+	base::Timer _retireOverlayTimer;
 	const not_null<QWidget*> _widget;
 	const std::unique_ptr<Ui::RpWidget> _storyAreaLayer;
 	const std::unique_ptr<Ui::RpWidget> _storyCaptionLayer;

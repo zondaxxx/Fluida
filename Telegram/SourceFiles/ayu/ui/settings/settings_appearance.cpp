@@ -10,7 +10,9 @@
 #include "api/api_news_feed.h"
 #include "ayu/ui/ayu_logo.h"
 #include "ayu/ui/fluida.h"
+#include "ayu/ui/fluida_updater.h"
 #include "ayu/ui/settings/fluida_picker.h"
+#include "lang/lang_instance.h"
 #include "ayu/ui/liquid_glass.h"
 #include "ayu/ui/boxes/font_selector.h"
 #include "ayu/ui/components/avatar_corners_preview.h"
@@ -124,6 +126,40 @@ void BuildFluida(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		) | rpl::map([] { return Ayu::Fluida::ProfileCardEnabled(); }),
 	});
 	builder.addDividerText(tr::lng_fluida_badge_about());
+	builder.addSkip();
+	const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
+	const auto controller = builder.controller();
+	ayu.addToggle({
+		.id = u"ayu/fluidaMemorySaver"_q,
+		.title = rpl::single(ru ? u"Экономия памяти"_q : u"Memory Saver"_q),
+		.getter = [] { return Ayu::Fluida::MemorySaverEnabled(); },
+		.setter = [](bool enabled) {
+			Ayu::Fluida::SetMemorySaverEnabled(enabled);
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/fluidaTrimMemory"_q,
+		.title = rpl::single(ru
+			? u"Очистить память сейчас"_q
+			: u"Free Memory Now"_q),
+		.st = &st::settingsButtonNoIcon,
+		.onClick = [=] {
+			Ayu::Fluida::TrimMemoryNow();
+			controller->showToast(ru
+				? u"Кэши и неактивные чаты выгружены"_q
+				: u"Caches and idle chats unloaded"_q);
+		},
+	});
+	builder.addButton({
+		.id = u"ayu/fluidaCheckUpdates"_q,
+		.title = rpl::single(ru
+			? u"Проверить обновления Fluida"_q
+			: u"Check for Fluida Updates"_q),
+		.st = &st::settingsButtonNoIcon,
+		.onClick = [=] {
+			Ayu::Fluida::CheckForUpdates(controller, true);
+		},
+	});
 	builder.addSkip();
 }
 

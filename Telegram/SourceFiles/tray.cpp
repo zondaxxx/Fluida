@@ -19,7 +19,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "window/themes/window_theme.h"
 #include "window/window_controller.h"
+#include "lang/lang_instance.h"
 #include "lang_auto.h"
 
 
@@ -69,9 +72,16 @@ void Tray::create() {
 	const auto &ayuSettings = AyuSettings::getInstance();
 	rpl::merge(
 		ayuSettings.showGhostToggleInTrayValue() | rpl::skip(1) | rpl::to_empty,
-		ayuSettings.showStreamerToggleInTrayValue() | rpl::skip(1) | rpl::to_empty
+		ayuSettings.showStreamerToggleInTrayValue() | rpl::skip(1) | rpl::to_empty,
+		Ayu::Fluida::Changes()
 	) | rpl::on_next([=] {
 		rebuildMenu();
+	}, _tray.lifetime());
+	Window::Theme::Background()->updates(
+	) | rpl::on_next([=](const Window::Theme::BackgroundUpdate &update) {
+		if (update.type == Window::Theme::BackgroundUpdate::Type::ApplyingTheme) {
+			updateMenuText();
+		}
 	}, _tray.lifetime());
 
 	TrayAccountsMenu::SetupChangesSubscription(
@@ -158,6 +168,43 @@ void Tray::rebuildMenu() {
 		_tray.addAction(std::move(turnStreamerModeText), [] {
 			auto &ayuSettings = AyuSettings::getInstance();
 			ayuSettings.setStreamerMode(!ayuSettings.streamerMode());
+		});
+	}
+
+	if (!Core::App().passcodeLocked() && Ayu::Fluida::Enabled()) {
+		auto styleText = _textUpdates.events_starting_with({}
+		) | rpl::map([] {
+			const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
+			if (Ayu::Fluida::Mono()) {
+				return ru
+					? u"Переключить на Liquid Glass"_q
+					: u"Switch to Liquid Glass"_q;
+			}
+			return ru
+				? u"Переключить на Mono"_q
+				: u"Switch to Mono"_q;
+		});
+		_tray.addAction(std::move(styleText), [] {
+			auto next = Ayu::Fluida::Current();
+			next.mode = (next.mode == Ayu::Fluida::Mode::Mono)
+				? Ayu::Fluida::Mode::Glass
+				: Ayu::Fluida::Mode::Mono;
+			[[maybe_unused]] const auto applied = Ayu::Fluida::Apply(
+				next,
+				Window::Theme::IsNightMode());
+		});
+
+		auto themeText = _textUpdates.events_starting_with({}
+		) | rpl::map([] {
+			const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
+			if (Window::Theme::IsNightMode()) {
+				return ru ? u"Дневная тема"_q : u"Light Mode"_q;
+			}
+			return ru ? u"Ночная тема"_q : u"Dark Mode"_q;
+		});
+		_tray.addAction(std::move(themeText), [] {
+			[[maybe_unused]] const auto switched = Ayu::Fluida::SwitchLightMode(
+				!Window::Theme::IsNightMode());
 		});
 	}
 

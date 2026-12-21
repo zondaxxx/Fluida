@@ -19,6 +19,7 @@ namespace {
 constexpr auto kLatestVersion = 1;
 
 std::mutex databaseMutex;
+sqlite3 *databaseHandle = nullptr;
 
 auto storage = make_storage(
 	"./tdata/ayudata.db",
@@ -281,6 +282,10 @@ void initialize() {
 	}
 
 	try {
+		storage.on_open = [](sqlite3 *db) {
+			databaseHandle = db;
+			sqlite3_exec(db, "PRAGMA cache_size = -4000;", nullptr, nullptr, nullptr);
+		};
 		storage.open_forever();
 	} catch (const std::exception &ex) {
 		LOG(("Failed to keep database open: %1").arg(ex.what()));
@@ -290,6 +295,13 @@ void initialize() {
 		storage.pragma.journal_mode(journal_mode::WAL);
 	} catch (const std::exception &ex) {
 		LOG(("Failed to enable WAL: %1").arg(ex.what()));
+	}
+}
+
+void shrinkMemory() {
+	std::lock_guard lock(databaseMutex);
+	if (databaseHandle) {
+		sqlite3_exec(databaseHandle, "PRAGMA shrink_memory;", nullptr, nullptr, nullptr);
 	}
 }
 

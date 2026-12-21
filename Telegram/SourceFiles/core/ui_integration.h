@@ -46,6 +46,7 @@ public:
 
 	QString emojiCacheFolder() override;
 	bool useTouchBar() override;
+	bool useGlassPopups() override;
 	QString fontsCacheFolder() override;
 	QString openglCheckFilePath() override;
 	QString angleBackendFilePath() override;

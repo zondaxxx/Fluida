@@ -122,6 +122,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
+
+#include <QtGui/QCursor>
+
+// AyuGram includes
+#include "lang/lang_instance.h"
+#include "platform/platform_specific.h"
 #include "styles/style_window.h"
 
 #include <QtGui/QGuiApplication>
@@ -494,6 +500,16 @@ void AddDocumentActions(
 				: tr::lng_context_show_in_folder(tr::now)),
 			[=] { ShowInFolder(document); },
 			&st::menuIconShowInFolder);
+		if constexpr (Platform::IsMac()) {
+			const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
+			const auto path = document->filepath(true);
+			menu->addAction(
+				ru ? u"Поделиться…"_q : u"Share…"_q,
+				[=] {
+					Platform::ShowNativeShareSheet(list, QCursor::pos(), path);
+				},
+				&st::menuIconShare);
+		}
 	}
 	if (document->hasAttachedStickers()) {
 		const auto controller = list->controller();

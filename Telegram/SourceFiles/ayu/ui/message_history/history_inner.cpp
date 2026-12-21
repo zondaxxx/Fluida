@@ -891,7 +891,8 @@ void InnerWidget::addMessages(
 	auto &addToItems = up ? _items : newItemsForDownDirection;
 	addToItems.reserve(oldItemsCount + messages.size() * 2);
 
-	for (const auto &message : messages) {
+	for (auto i = std::size_t(0); i != messages.size(); ++i) {
+		const auto &message = messages[i];
 		const auto id = _itemId
 			? message.fakeId // viewing edited history
 			: ID(message.messageId); // viewing deleted messages
@@ -912,11 +913,15 @@ void InnerWidget::addMessages(
 			addToItems.push_back(std::move(item));
 			++count;
 		};
+		const auto previousText = (_itemId && i + 1 < messages.size())
+			? QString::fromStdString(messages[i + 1].text)
+			: QString();
 		GenerateItems(
 			this,
 			_history,
 			message,
-			addOne);
+			addOne,
+			previousText);
 		if (count > 1) {
 			// Reverse the inner order of the added messages, because we load messages
 			// from bottom to top but inside one message they go from top to bottom.

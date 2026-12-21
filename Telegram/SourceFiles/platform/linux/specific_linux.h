@@ -62,6 +62,20 @@ inline void SetWindowScreenshotProtection(
 		bool enabled) {
 }
 
+inline void SetWindowLiquidGlass(
+		not_null<QWidget*> window,
+		bool enabled) {
+}
+
+inline void TrimMemory() {
+}
+
+inline void ShowNativeShareSheet(
+		not_null<QWidget*> parent,
+		QPoint globalPos,
+		const QString &filepath) {
+}
+
 } // namespace Platform
 
 inline void psCheckLocalSocket(const QString &serverName) {

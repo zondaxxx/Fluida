@@ -220,6 +220,7 @@ public:
 
 	// Media view interface.
 	bool hideMediaView();
+	void retireIdleMediaView();
 	[[nodiscard]] Media::View::ShownMediaState mediaViewShown() const;
 	[[nodiscard]] auto mediaViewShownChanges() const
 	-> rpl::producer<Media::View::ShownMediaState>;
@@ -398,6 +399,7 @@ private:
 	void startEmojiImageLoader();
 	void startSystemDarkModeViewer();
 	void startMediaView();
+	void ensureMediaView();
 	void startTray();
 
 	void createTray();
@@ -475,6 +477,8 @@ private:
 	bool _lastTouchProcessed = false;
 
 	std::unique_ptr<Media::View::OverlayWidget> _mediaView;
+	rpl::event_stream<Media::View::ShownMediaState> _mediaViewShownChanges;
+	rpl::lifetime _mediaViewLifetime;
 	const std::unique_ptr<Lang::Instance> _langpack;
 	const std::unique_ptr<Lang::CloudManager> _langCloudManager;
 	const std::unique_ptr<ChatHelpers::EmojiKeywords> _emojiKeywords;

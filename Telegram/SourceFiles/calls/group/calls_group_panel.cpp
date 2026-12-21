@@ -77,6 +77,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QWindow>
 #include <QtGui/QScreen>
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+#include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
+#include "platform/platform_specific.h"
+
+
 namespace Calls::Group {
 namespace {
 
@@ -388,6 +395,11 @@ void Panel::initWindow() {
 	};
 	base::install_event_filter(window().get(), [=](not_null<QEvent*> e) {
 		const auto type = e->type();
+		if (type == QEvent::Show) {
+			crl::on_main(this, [=] { updateWindowGlass(); });
+		} else if (type == QEvent::Resize) {
+			updateWindowGlass();
+		}
 		if (type == QEvent::Close && handleClose()) {
 			e->ignore();
 			return base::EventFilterResult::Cancel;
@@ -406,6 +418,7 @@ void Panel::initWindow() {
 			const auto was = static_cast<QWindowStateChangeEvent*>(
 				e.get())->oldState();
 			updateFullScreen();
+			updateWindowGlass();
 			if ((was & Qt::WindowFullScreen)
 				!= (window()->windowState() & Qt::WindowFullScreen)) {
 				updateControlsGeometry();
@@ -414,6 +427,14 @@ void Panel::initWindow() {
 		return base::EventFilterResult::Continue;
 	}, lifetime());
 	updateFullScreen();
+	Ayu::Fluida::Changes() | rpl::on_next([=] {
+		updateWindowGlass();
+		widget()->update();
+	}, lifetime());
+	AyuSettings::getInstance().liquidGlassChanges() | rpl::on_next([=](bool) {
+		updateWindowGlass();
+		widget()->update();
+	}, lifetime());
 
 	const auto guard = base::make_weak(this);
 	window()->setBodyTitleArea([=](QPoint widgetPoint) {
@@ -3113,12 +3134,49 @@ void Panel::refreshTitleColors() {
 	}
 }
 
+bool Panel::glassPanel() const {
+	return Ayu::Fluida::Enabled()
+		&& !Ayu::Fluida::Mono()
+		&& Ayu::ChatGlassEnabled();
+}
+
+void Panel::updateWindowGlass() {
+	const auto enabled = glassPanel();
+	widget()->setAttribute(Qt::WA_OpaquePaintEvent, !enabled);
+	Platform::SetWindowLiquidGlass(window(), enabled);
+}
+
 void Panel::paint(QRect clip) {
 	auto p = QPainter(widget());
 
+	if (glassPanel() && Ayu::LiquidGlassActive(widget())) {
+		p.save();
+		p.setCompositionMode(QPainter::CompositionMode_Source);
+		p.fillRect(clip, Ayu::GlassTint(QColor(20, 20, 22), 125));
+		p.restore();
+		p.save();
+		auto hq = PainterHighQualityEnabler(p);
+		const auto line = st::lineWidth;
+		const auto inset = line / 2.;
+		const auto radius = window()->isFullScreen()
+			? 0
+			: Ayu::GlassRadius(st::callMonoCornerRadius);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(QColor(255, 255, 255, 36), line));
+		p.drawRoundedRect(
+			QRectF(widget()->rect()).adjusted(inset, inset, -inset, -inset),
+			radius,
+			radius);
+		p.restore();
+		return;
+	}
+
 	auto region = QRegion(clip);
+	const auto fill = Ayu::Fluida::Mono()
+		? QBrush(QColor(20, 20, 21))
+		: st::groupCallBg->b;
 	for (const auto &rect : region) {
-		p.fillRect(rect, st::groupCallBg);
+		p.fillRect(rect, fill);
 	}
 }
 

@@ -191,6 +191,24 @@ void Histories::unloadAll() {
 	}
 }
 
+void Histories::unloadInactive(
+		const base::flat_set<not_null<History*>> &keep,
+		int maxIdleLoaded) {
+	auto candidates = std::vector<not_null<History*>>();
+	for (const auto &[peerId, history] : _map) {
+		if (!history->blocks.empty() && !keep.contains(history.get())) {
+			candidates.push_back(history.get());
+		}
+	}
+	if (int(candidates.size()) <= maxIdleLoaded) {
+		return;
+	}
+	const auto count = int(candidates.size()) - maxIdleLoaded;
+	for (auto i = 0; i != count; ++i) {
+		candidates[i]->clear(History::ClearType::Unload);
+	}
+}
+
 void Histories::clearAll() {
 	_map.clear();
 }

@@ -549,6 +549,18 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 	}*/
 }
 
+void SetWindowLiquidGlass(not_null<QWidget*> window, bool enabled) {
+}
+
+void TrimMemory() {
+}
+
+void ShowNativeShareSheet(
+		not_null<QWidget*> parent,
+		QPoint globalPos,
+		const QString &filepath) {
+}
+
 void SetWindowPriority(not_null<QWidget*> window, uint32 priority) {
 	const auto hwnd = reinterpret_cast<HWND>(window->winId());
 	Assert(hwnd != nullptr);

@@ -80,7 +80,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtSvg/QSvgRenderer>
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/ui/fluida.h"
+#include "ayu/ui/liquid_glass.h"
 #include "ui/power_saving.h"
 
 #include <QtGui/QPainterPath>
@@ -170,7 +172,7 @@ Panel::Panel(not_null<Call*> call)
 , _answerHangupRedial(
 	std::in_place,
 	widget(),
-	(Ayu::Fluida::Mono() && !call->conferenceInvite())
+	(Ayu::Fluida::Enabled() && !call->conferenceInvite())
 		? st::callMonoAnswer
 		: st::callAnswer,
 	&st::callHangup)
@@ -206,7 +208,7 @@ Panel::Panel(not_null<Call*> call)
 , _name(
 	std::in_place,
 	widget(),
-	(Ayu::Fluida::Mono() && !call->conferenceInvite())
+	(Ayu::Fluida::Enabled() && !call->conferenceInvite())
 		? st::callMonoName
 		: st::callName)
 , _status(std::in_place, widget(), st::callStatus)
@@ -374,6 +376,10 @@ void Panel::initWindow() {
 			|| e->type() == QEvent::WindowDeactivate
 			|| e->type() == QEvent::Hide) {
 			crl::on_main(this, [=] { updateDimmer(); });
+		} else if (e->type() == QEvent::Show) {
+			crl::on_main(this, [=] { updateWindowGlass(); });
+		} else if (e->type() == QEvent::Resize) {
+			updateWindowGlass();
 		}
 		if (e->type() == QEvent::Close && handleClose()) {
 			e->ignore();
@@ -387,6 +393,7 @@ void Panel::initWindow() {
 			const auto state = window()->windowState();
 			_fullScreenOrMaximized = (state & Qt::WindowFullScreen)
 				|| (state & Qt::WindowMaximized);
+			updateWindowGlass();
 		} else if (e->type() == QEvent::Enter) {
 			_mouseInside = true;
 			Ui::Integration::Instance().registerLeaveSubscription(
@@ -1147,6 +1154,11 @@ void Panel::initLayout() {
 			refreshAudioLayout();
 		}
 	}, lifetime());
+	AyuSettings::getInstance().liquidGlassChanges() | rpl::on_next([=](bool) {
+		if (_call) {
+			refreshAudioLayout();
+		}
+	}, lifetime());
 
 	_name->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_status->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1283,6 +1295,7 @@ void Panel::initGeometry() {
 	window()->setGeometry(target.translated(0, shift));
 	window()->setWindowOpacity(animate ? 0. : 1.);
 	window()->show();
+	updateWindowGlass();
 	refreshAudioLayout();
 	if (animate) {
 		_arrival.start([=](float64 t) {
@@ -1395,7 +1408,8 @@ void Panel::updateDimmer() {
 	}, dimmer->lifetime());
 	dimmer->paintRequest() | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(dimmer);
-		p.setOpacity(.72 * _expand.value(1.));
+		const auto alpha = glassAudio() ? .45 : .72;
+		p.setOpacity(alpha * _expand.value(1.));
 		p.fillRect(clip, QColor(4, 4, 5));
 	}, dimmer->lifetime());
 	dimmer->show();
@@ -2148,7 +2162,19 @@ bool Panel::monoAudio() const {
 		&& !_outgoingPreviewInBody
 		&& !_call->isSharingVideo()
 		&& _call->videoIncoming()->state() == Webrtc::VideoState::Inactive
-		&& Ayu::Fluida::Mono();
+		&& Ayu::Fluida::Enabled();
+}
+
+bool Panel::glassAudio() const {
+	return monoAudio()
+		&& !Ayu::Fluida::Mono()
+		&& Ayu::ChatGlassEnabled();
+}
+
+void Panel::updateWindowGlass() {
+	const auto enabled = glassAudio();
+	widget()->setAttribute(Qt::WA_OpaquePaintEvent, !enabled);
+	Platform::SetWindowLiquidGlass(window(), enabled);
 }
 
 void Panel::refreshAudioLayout(anim::type animated) {
@@ -2196,6 +2222,7 @@ void Panel::refreshAudioLayout(anim::type animated) {
 	updateControlsGeometry();
 	updateTextColors();
 	updateDimmer();
+	updateWindowGlass();
 	widget()->update();
 }
 
@@ -2267,21 +2294,28 @@ void Panel::paintVoice(QPainter &p) {
 	halo.closeSubpath();
 	p.save();
 	auto hq = PainterHighQualityEnabler(p);
-	for (auto layer = 6; layer > 0; --layer) {
-		const auto width = size * (.042 + .024 * energy) * layer;
-		p.setOpacity(spread * (.19 + .13 * energy) * (1. - layer / 7.));
-		p.strokePath(halo, QPen(
-			_voiceDots,
-			width,
-			Qt::SolidLine,
-			Qt::RoundCap,
-			Qt::RoundJoin));
+	const auto mask = size / 2. + st::lineWidth * 2;
+	{
+		p.save();
+		auto cutout = QPainterPath();
+		cutout.setFillRule(Qt::OddEvenFill);
+		cutout.addRect(widget()->rect());
+		cutout.addEllipse(center, mask, mask);
+		p.setClipPath(cutout, Qt::IntersectClip);
+		for (auto layer = 6; layer > 0; --layer) {
+			const auto width = size * (.042 + .024 * energy) * layer;
+			p.setOpacity(spread * (.19 + .13 * energy) * (1. - layer / 7.));
+			p.strokePath(halo, QPen(
+				_voiceDots,
+				width,
+				Qt::SolidLine,
+				Qt::RoundCap,
+				Qt::RoundJoin));
+		}
+		p.restore();
 	}
 	p.setOpacity(1.);
 	p.setPen(Qt::NoPen);
-	p.setBrush(QColor(20, 20, 21));
-	const auto mask = size / 2. + st::lineWidth * 2;
-	p.drawEllipse(center, mask, mask);
 	if (_call->state() == State::Established && reveal >= 1.) {
 		const auto left = rtl()
 			? _status->x() + _status->width() + st::callMonoBarSkip
@@ -2318,12 +2352,42 @@ void Panel::paint(QRect clip) {
 		region = region.subtracted(QRegion(_incoming->widget()->geometry()));
 	}
 
+	const auto glass = glassAudio() && Ayu::LiquidGlassActive(widget());
+	const auto fillGlass = [&](QColor base, int minAlpha) {
+		p.save();
+		p.setCompositionMode(QPainter::CompositionMode_Source);
+		p.fillRect(clip, Ayu::GlassTint(base, minAlpha));
+		p.restore();
+		p.save();
+		auto hq = PainterHighQualityEnabler(p);
+		const auto line = st::lineWidth;
+		const auto inset = line / 2.;
+		const auto radius = window()->isFullScreen()
+			? 0
+			: Ayu::GlassRadius(st::callMonoCornerRadius);
+		p.setBrush(Qt::NoBrush);
+		p.setPen(QPen(QColor(255, 255, 255, 38), line));
+		p.drawRoundedRect(
+			QRectF(widget()->rect()).adjusted(inset, inset, -inset, -inset),
+			radius,
+			radius);
+		p.restore();
+	};
 	if (_compact) {
-		p.fillRect(clip, QColor(35, 35, 38));
+		if (glass) {
+			fillGlass(QColor(28, 28, 32), 115);
+		} else {
+			p.fillRect(clip, QColor(35, 35, 38));
+		}
 		paintCard(p);
 	} else if (monoAudio()) {
 		const auto t = _expand.value(1.);
-		p.fillRect(clip, anim::color(QColor(35, 35, 38), QColor(20, 20, 21), t));
+		const auto base = anim::color(QColor(35, 35, 38), QColor(20, 20, 21), t);
+		if (glass) {
+			fillGlass(base, 110);
+		} else {
+			p.fillRect(clip, base);
+		}
 		if (t > .28) {
 			paintVoice(p);
 		}

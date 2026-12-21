@@ -158,6 +158,16 @@ void Plus(Painter &p, QPoint center, const QColor &color) {
 	p.drawLine(center - v, center + v);
 }
 
+[[nodiscard]] std::shared_ptr<const QImage> SharedMonoBannerImage() {
+	static auto cached = std::weak_ptr<const QImage>();
+	if (auto existing = cached.lock()) {
+		return existing;
+	}
+	auto created = std::make_shared<QImage>(u":/fluida/Mono.png"_q);
+	cached = created;
+	return created;
+}
+
 class ProfileBanner final : public Ui::RpWidget {
 public:
 	explicit ProfileBanner(QWidget *parent);
@@ -167,7 +177,7 @@ private:
 	void paintEvent(QPaintEvent *e) override;
 	bool advance(crl::time now);
 
-	const QImage _image = QImage(u":/fluida/Mono.png"_q);
+	std::shared_ptr<const QImage> _image = SharedMonoBannerImage();
 	Ui::Animations::Basic _wave;
 	QPointF _cursor;
 	QPointF _focus;
@@ -226,7 +236,9 @@ bool ProfileBanner::advance(crl::time now) {
 void ProfileBanner::paintEvent(QPaintEvent *) {
 	auto p = Painter(this);
 	auto hq = PainterHighQualityEnabler(p);
-	Cover(p, rect(), _image, st::fluidaHomeRadius);
+	if (_image && !_image->isNull()) {
+		Cover(p, rect(), *_image, st::fluidaHomeRadius);
+	}
 	if (!_wave.animating() || !MotionEnabled()) {
 		return;
 	}

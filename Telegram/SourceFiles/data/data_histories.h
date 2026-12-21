@@ -56,6 +56,9 @@ public:
 	void applyPeerDialogs(const MTPmessages_PeerDialogs &dialogs);
 
 	void unloadAll();
+	void unloadInactive(
+		const base::flat_set<not_null<History*>> &keep,
+		int maxIdleLoaded);
 	void clearAll();
 
 	void readInbox(not_null<History*> history);

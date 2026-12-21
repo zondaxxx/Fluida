@@ -70,5 +70,6 @@ void deleteAllExclusions();
 [[nodiscard]] bool hasPerDialogFilters();
 
 void moveCurrentDatabase();
+void shrinkMemory();
 
 } // namespace AyuDatabase

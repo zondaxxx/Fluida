@@ -43,9 +43,43 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <IOKit/IOKitLib.h>
 #include <IOKit/hidsystem/ev_keymap.h>
 #include <mach-o/dyld.h>
+#include <malloc/malloc.h>
+#include <objc/runtime.h>
 #include <AVFoundation/AVFoundation.h>
 
+// AyuGram includes
+#include "ayu/ui/liquid_glass.h"
+#include "ui/ui_utility.h"
+#include "styles/style_calls.h"
+
+
+#if __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
+@interface NSGlassEffectView : NSView
+- (void)setStyle:(NSInteger)style;
+- (void)setCornerRadius:(CGFloat)radius;
+@end
+constexpr auto NSGlassEffectViewStyleClear = NSInteger(1);
+#endif // __MAC_OS_X_VERSION_MAX_ALLOWED < 260000
+
 namespace {
+
+char kFluidaWindowGlassKey = 0;
+
+[[nodiscard]] NSView *CreateCallLiquidGlassView(NSRect frame) {
+	if (@available(macOS 26.0, *)) {
+		const auto glass = NSClassFromString(@"NSGlassEffectView");
+		NSGlassEffectView *const view = [[glass alloc] initWithFrame:frame];
+		if (view) {
+			[view setStyle:NSGlassEffectViewStyleClear];
+			return view;
+		}
+	}
+	const auto view = [[NSVisualEffectView alloc] initWithFrame:frame];
+	[view setMaterial:NSVisualEffectMaterialUnderWindowBackground];
+	[view setBlendingMode:NSVisualEffectBlendingModeBehindWindow];
+	[view setState:NSVisualEffectStateFollowsWindowActiveState];
+	return view;
+}
 
 [[nodiscard]] QImage ImageFromNS(NSImage *icon) {
 	CGImageRef image = [icon CGImageForProposedRect:NULL context:nil hints:nil];
@@ -534,6 +568,115 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 	nsWindow.sharingType = enabled
 		? NSWindowSharingNone
 		: NSWindowSharingReadOnly;*/
+}
+
+void SetWindowLiquidGlass(not_null<QWidget*> window, bool enabled) {
+	@autoreleasepool {
+		const auto handle = window->internalWinId();
+		NSView *view = handle ? reinterpret_cast<NSView*>(handle) : nil;
+		NSWindow *nsWindow = view ? [view window] : nil;
+		NSView *superview = view ? [view superview] : nil;
+		const auto workspace = [NSWorkspace sharedWorkspace];
+		const auto activeAllowed = enabled
+			&& nsWindow
+			&& superview
+			&& ![workspace accessibilityDisplayShouldReduceTransparency];
+		NSView *glass = nsWindow
+			? objc_getAssociatedObject(nsWindow, &kFluidaWindowGlassKey)
+			: nil;
+		auto active = false;
+		if (!activeAllowed) {
+			if (glass) {
+				[glass removeFromSuperview];
+				objc_setAssociatedObject(
+					nsWindow,
+					&kFluidaWindowGlassKey,
+					nil,
+					OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+				[[view layer] setOpaque:YES];
+				[nsWindow setBackgroundColor:[NSColor windowBackgroundColor]];
+				[nsWindow setOpaque:YES];
+			}
+		} else {
+			if (!glass) {
+				glass = CreateCallLiquidGlassView([view frame]);
+				if (glass) {
+					[glass setWantsLayer:YES];
+					[glass setAutoresizingMask:
+						NSViewWidthSizable | NSViewHeightSizable];
+					objc_setAssociatedObject(
+						nsWindow,
+						&kFluidaWindowGlassKey,
+						glass,
+						OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+					[glass release];
+				}
+			}
+			if (glass) {
+				[glass setAppearance:
+					[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]];
+				[nsWindow setOpaque:NO];
+				[nsWindow setBackgroundColor:[NSColor clearColor]];
+				const auto layer = [view layer];
+				const auto radius = window->isFullScreen()
+					? 0
+					: Ayu::GlassRadius(st::callMonoCornerRadius);
+				[layer setOpaque:NO];
+				[layer setCornerRadius:radius];
+				[layer setMasksToBounds:YES];
+				[[glass layer] setCornerRadius:radius];
+				[[glass layer] setMasksToBounds:YES];
+				if (@available(macOS 26.0, *)) {
+					if ([glass respondsToSelector:@selector(setCornerRadius:)]) {
+						[(NSGlassEffectView*)glass setCornerRadius:radius];
+					}
+				}
+				[glass setFrame:[view frame]];
+				if ([glass superview] != superview) {
+					[superview addSubview:glass
+						positioned:NSWindowBelow
+						relativeTo:view];
+				}
+				active = true;
+			}
+		}
+		window->setAttribute(Qt::WA_OpaquePaintEvent, !active);
+		if (window->property(Ayu::kGlassActive).toBool() != active) {
+			window->setProperty(Ayu::kGlassActive, active);
+			Ui::ForceFullRepaint(window);
+		}
+	}
+}
+
+void TrimMemory() {
+	malloc_zone_pressure_relief(nullptr, 0);
+}
+
+void ShowNativeShareSheet(
+		not_null<QWidget*> parent,
+		QPoint globalPos,
+		const QString &filepath) {
+	if (filepath.isEmpty() || !QFileInfo::exists(filepath)) {
+		return;
+	}
+	@autoreleasepool {
+		const auto top = parent->window();
+		const auto handle = top ? top->internalWinId() : 0;
+		NSView *view = handle ? reinterpret_cast<NSView*>(handle) : nil;
+		if (!view) {
+			return;
+		}
+		const auto local = top->mapFromGlobal(globalPos);
+		const auto y = [view isFlipped]
+			? local.y()
+			: ([view bounds].size.height - local.y());
+		NSURL *url = [NSURL fileURLWithPath:Q2NSString(filepath)];
+		NSSharingServicePicker *picker = [[[NSSharingServicePicker alloc]
+			initWithItems:@[url]] autorelease];
+		[picker showRelativeToRect:NSMakeRect(local.x(), y, 1, 1)
+			ofView:view
+			preferredEdge:NSRectEdgeMinY];
+	}
 }
 
 void LaunchMaps(const Data::LocationPoint &point, Fn<void()> fail) {

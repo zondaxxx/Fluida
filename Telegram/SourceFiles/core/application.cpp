@@ -290,6 +290,7 @@ Application::~Application() {
 	_windowInSettings = _lastActivePrimaryWindow = nullptr;
 	_closingAsyncWindows.clear();
 	_windows.clear();
+	_mediaViewLifetime.destroy();
 	_mediaView = nullptr;
 	_notifications->clearAllFast();
 
@@ -493,7 +494,8 @@ void Application::run() {
 
 	_openInMediaViewRequests.events(
 	) | rpl::on_next([=](Media::View::OpenRequest &&request) {
-		if (_mediaView && !passcodeLocked()) {
+		if (!passcodeLocked()) {
+			ensureMediaView();
 			_mediaView->show(std::move(request));
 		}
 	}, _lifetime);
@@ -663,21 +665,40 @@ void Application::startMediaView() {
 	// added to the Dock Menu as a visible window and are removed
 	// only after first show and then hide.
 	InvokeQueued(this, [=] {
-		_mediaView = std::make_unique<Media::View::OverlayWidget>();
-		_mediaView->setSystemMediaControls(_mediaControlsManager.get());
+		ensureMediaView();
 	});
 #elif defined Q_OS_WIN // Q_OS_MACOS || Q_OS_WIN
 	// On Windows we needed such hack for the main window, otherwise
 	// somewhere inside the media viewer creating code its geometry
 	// was broken / lost to some invalid values.
 	const auto current = _lastActivePrimaryWindow->widget()->geometry();
-	_mediaView = std::make_unique<Media::View::OverlayWidget>();
-	_mediaView->setSystemMediaControls(_mediaControlsManager.get());
+	ensureMediaView();
 	_lastActivePrimaryWindow->widget()->Ui::RpWidget::setGeometry(current);
 #else
+	ensureMediaView();
+#endif // Q_OS_MACOS || Q_OS_WIN
+}
+
+void Application::ensureMediaView() {
+	if (_mediaView) {
+		return;
+	}
+	_mediaViewLifetime.destroy();
 	_mediaView = std::make_unique<Media::View::OverlayWidget>();
 	_mediaView->setSystemMediaControls(_mediaControlsManager.get());
-#endif // Q_OS_MACOS || Q_OS_WIN
+	_mediaView->shownMediaChanges(
+	) | rpl::on_next([=](Media::View::ShownMediaState state) {
+		_mediaViewShownChanges.fire(std::move(state));
+	}, _mediaViewLifetime);
+}
+
+void Application::retireIdleMediaView() {
+	if (!_mediaView || !_mediaView->isHidden()) {
+		return;
+	}
+	_mediaViewLifetime.destroy();
+	_mediaView = nullptr;
+	Platform::TrimMemory();
 }
 
 void Application::startTray() {
@@ -783,10 +804,7 @@ Media::View::ShownMediaState Application::mediaViewShown() const {
 
 auto Application::mediaViewShownChanges() const
 -> rpl::producer<Media::View::ShownMediaState> {
-	if (!_mediaView) {
-		return rpl::never<Media::View::ShownMediaState>();
-	}
-	return _mediaView->shownMediaChanges();
+	return _mediaViewShownChanges.events();
 }
 
 bool Application::eventFilter(QObject *object, QEvent *e) {

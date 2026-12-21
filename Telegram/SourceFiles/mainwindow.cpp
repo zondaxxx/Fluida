@@ -51,9 +51,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_window.h"
 
+#include <QtGui/QShortcut>
 #include <QtGui/QWindow>
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/ui/fluida.h"
 #include "ayu/ui/fluida_welcome.h"
 #include "settings.h"
@@ -113,6 +115,48 @@ MainWindow::MainWindow(not_null<Window::Controller*> controller)
 	}, lifetime());
 
 	setAttribute(Qt::WA_OpaquePaintEvent);
+
+	const auto ghostShortcut = new QShortcut(
+		QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_G),
+		this);
+	QObject::connect(ghostShortcut, &QShortcut::activated, this, [=] {
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
+		auto &ghost = AyuSettings::ghost();
+		const auto next = !ghost.isGhostModeActive();
+		ghost.setGhostModeEnabled(next);
+		if (const auto session = sessionController()) {
+			const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
+			session->showToast(next
+				? (ru ? u"Режим призрака включён"_q : u"Ghost Mode enabled"_q)
+				: (ru ? u"Режим призрака выключен"_q : u"Ghost Mode disabled"_q));
+		}
+	});
+	const auto glassShortcut = new QShortcut(
+		QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_L),
+		this);
+	QObject::connect(glassShortcut, &QShortcut::activated, this, [=] {
+		if (Core::App().passcodeLocked() || !Ayu::Fluida::Enabled()) {
+			return;
+		}
+		auto next = Ayu::Fluida::Current();
+		next.mode = (next.mode == Ayu::Fluida::Mode::Mono)
+			? Ayu::Fluida::Mode::Glass
+			: Ayu::Fluida::Mode::Mono;
+		const auto applied = Ayu::Fluida::Apply(
+			next,
+			Window::Theme::IsNightMode());
+		if (applied) {
+			if (const auto session = sessionController()) {
+				const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
+				const auto isMono = (next.mode == Ayu::Fluida::Mode::Mono);
+				session->showToast(isMono
+					? (ru ? u"Стиль: Mono"_q : u"Style: Mono"_q)
+					: (ru ? u"Стиль: Liquid Glass"_q : u"Style: Liquid Glass"_q));
+			}
+		}
+	});
 }
 
 void MainWindow::initHook() {

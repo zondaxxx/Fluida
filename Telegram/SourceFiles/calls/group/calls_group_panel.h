@@ -197,6 +197,8 @@ private:
 	void refreshTitle();
 	void refreshTitleGeometry();
 	void refreshTitleColors();
+	[[nodiscard]] bool glassPanel() const;
+	void updateWindowGlass();
 	void setupRealCallViewers();
 	void subscribeToChanges(not_null<Data::GroupCall*> real);
 

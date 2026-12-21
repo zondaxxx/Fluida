@@ -171,6 +171,8 @@ set(ayugram_files
         ayu/ui/fluida_profile.cpp
         ayu/ui/fluida_profile.h
         ayu/ui/fluida_text.h
+        ayu/ui/fluida_updater.cpp
+        ayu/ui/fluida_updater.h
         ayu/ui/fluida_welcome.cpp
         ayu/ui/fluida_welcome.h
         ayu/ui/liquid_glass.cpp
@@ -3260,6 +3262,30 @@ elseif (APPLE)
             target_add_resource(Telegram AppIcon-Default.icns)
         else()
             message(WARNING "Cannot generate AppIcon-Default.icns without iconutil or png2icns.")
+        endif()
+        find_program(ACTOOL actool)
+        set(icon_composer_dir "${CMAKE_CURRENT_SOURCE_DIR}/Telegram/AppIcon-Default.icon")
+        if (ACTOOL AND EXISTS "${icon_composer_dir}")
+            set(actool_out_dir "${CMAKE_CURRENT_BINARY_DIR}/actool_out")
+            set(actool_target "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+            if (NOT actool_target)
+                set(actool_target "15.0")
+            endif()
+            file(GLOB_RECURSE icon_composer_files CONFIGURE_DEPENDS "${icon_composer_dir}/*")
+            add_custom_command(
+                OUTPUT "${actool_out_dir}/Assets.car"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${actool_out_dir}"
+                COMMAND ${ACTOOL}
+                    --compile "${actool_out_dir}"
+                    --platform macosx
+                    --minimum-deployment-target "${actool_target}"
+                    --app-icon AppIcon-Default
+                    --output-partial-info-plist "${actool_out_dir}/assetcatalog_generated_info.plist"
+                    "${icon_composer_dir}"
+                DEPENDS ${icon_composer_files}
+            )
+            set_source_files_properties("${actool_out_dir}/Assets.car" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+            target_add_resource(Telegram "${actool_out_dir}/Assets.car")
         endif()
     endif()
 

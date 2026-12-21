@@ -27,6 +27,104 @@
 #include "ui/basic_click_handlers.h"
 
 namespace MessageHistory {
+namespace {
+
+constexpr auto kMaxDiffTokens = 400;
+
+[[nodiscard]] std::vector<QString> TokenizeDiff(const QString &text) {
+	auto tokens = std::vector<QString>();
+	auto i = 0;
+	const auto n = text.size();
+	while (i < n) {
+		const auto start = i;
+		const auto space = text[i].isSpace();
+		while (i < n && text[i].isSpace() == space) {
+			++i;
+		}
+		tokens.push_back(text.mid(start, i - start));
+	}
+	return tokens;
+}
+
+} // namespace
+
+TextWithEntities BuildInlineDiff(
+		const QString &previous,
+		const QString &current) {
+	if (previous.isEmpty() || previous == current) {
+		return tr::marked(current);
+	}
+	const auto oldTokens = TokenizeDiff(previous);
+	const auto newTokens = TokenizeDiff(current);
+	const auto n = int(oldTokens.size());
+	const auto m = int(newTokens.size());
+	if (n > kMaxDiffTokens || m > kMaxDiffTokens) {
+		return tr::marked(current);
+	}
+	const auto cols = m + 1;
+	auto dp = std::vector<int>(std::size_t(n + 1) * std::size_t(cols), 0);
+	for (auto i = n - 1; i >= 0; --i) {
+		for (auto j = m - 1; j >= 0; --j) {
+			const auto idx = std::size_t(i) * cols + j;
+			if (oldTokens[i] == newTokens[j]) {
+				dp[idx] = dp[std::size_t(i + 1) * cols + (j + 1)] + 1;
+			} else {
+				dp[idx] = std::max(
+					dp[std::size_t(i + 1) * cols + j],
+					dp[std::size_t(i) * cols + (j + 1)]);
+			}
+		}
+	}
+	auto result = tr::marked();
+	auto i = 0;
+	auto j = 0;
+	const auto appendMarked = [&](const QString &chunk, bool removed, bool added) {
+		if (chunk.isEmpty()) {
+			return;
+		}
+		const auto offset = int(result.text.size());
+		result.text.append(chunk);
+		const auto length = int(chunk.size());
+		if (removed) {
+			result.entities.push_back(EntityInText(
+				EntityType::StrikeOut,
+				offset,
+				length));
+		} else if (added) {
+			result.entities.push_back(EntityInText(
+				EntityType::Bold,
+				offset,
+				length));
+			result.entities.push_back(EntityInText(
+				EntityType::Underline,
+				offset,
+				length));
+		}
+	};
+	while (i < n && j < m) {
+		if (oldTokens[i] == newTokens[j]) {
+			appendMarked(newTokens[j], false, false);
+			++i;
+			++j;
+		} else if (dp[std::size_t(i + 1) * cols + j]
+				>= dp[std::size_t(i) * cols + (j + 1)]) {
+			appendMarked(oldTokens[i], !oldTokens[i].trimmed().isEmpty(), false);
+			++i;
+		} else {
+			appendMarked(newTokens[j], false, !newTokens[j].trimmed().isEmpty());
+			++j;
+		}
+	}
+	while (i < n) {
+		appendMarked(oldTokens[i], !oldTokens[i].trimmed().isEmpty(), false);
+		++i;
+	}
+	while (j < m) {
+		appendMarked(newTokens[j], false, !newTokens[j].trimmed().isEmpty());
+		++j;
+	}
+	return result;
+}
 
 OwnedItem::OwnedItem(std::nullptr_t) {
 }
@@ -76,7 +174,8 @@ void GenerateItems(
 	not_null<HistoryView::ElementDelegate*> delegate,
 	not_null<History*> history,
 	const AyuMessageBase &message,
-	Fn<void(OwnedItem item, TimeId sentDate, MsgId)> callback) {
+	Fn<void(OwnedItem item, TimeId sentDate, MsgId)> callback,
+	const QString &previousText) {
 	const auto owner = &history->owner();
 	const auto from = [&]() -> PeerData* {
 		if (const auto user = owner->userLoaded(message.fromId)) {
@@ -123,7 +222,12 @@ void GenerateItems(
 		addPart(makeSimpleTextMessage(std::move(text)), sentDate);
 	};
 
-	auto textAndEntities = tr::marked(QString::fromStdString(message.text));
+	const auto currentText = QString::fromStdString(message.text);
+	if (!previousText.isEmpty() && previousText != currentText) {
+		addSimpleTextMessage(BuildInlineDiff(previousText, currentText));
+		return;
+	}
+	auto textAndEntities = tr::marked(currentText);
 	const auto entities = AyuMapper::deserializeTextWithEntities(
 		message.textEntities);
 	textAndEntities.entities = Api::EntitiesFromMTP(

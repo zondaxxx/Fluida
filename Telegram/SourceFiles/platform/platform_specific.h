@@ -65,6 +65,12 @@ void AutostartToggle(bool enabled, Fn<void(bool)> done = nullptr);
 [[nodiscard]] bool ScreenshotProtectionSupported();
 [[nodiscard]] bool AmbientScreenshotProtectionSupported();
 void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled);
+void SetWindowLiquidGlass(not_null<QWidget*> window, bool enabled);
+void TrimMemory();
+void ShowNativeShareSheet(
+	not_null<QWidget*> parent,
+	QPoint globalPos,
+	const QString &filepath);
 void WriteCrashDumpDetails();
 void NewVersionLaunched(int oldVersion);
 [[nodiscard]] QImage DefaultApplicationIcon();

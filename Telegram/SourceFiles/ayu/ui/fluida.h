@@ -40,6 +40,9 @@ inline constexpr auto kAccents = std::array{
 };
 
 void Start(rpl::lifetime &lifetime);
+[[nodiscard]] bool MemorySaverEnabled();
+void SetMemorySaverEnabled(bool enabled);
+void TrimMemoryNow();
 [[nodiscard]] bool Enabled();
 [[nodiscard]] bool Mono();
 [[nodiscard]] int Dimming();

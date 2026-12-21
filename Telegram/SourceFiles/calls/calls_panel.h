@@ -126,6 +126,8 @@ private:
 
 	void paint(QRect clip);
 	[[nodiscard]] bool monoAudio() const;
+	[[nodiscard]] bool glassAudio() const;
+	void updateWindowGlass();
 	void refreshAudioLayout(anim::type animated = anim::type::instant);
 	void showAudioMenu();
 	void showCameraMenu();

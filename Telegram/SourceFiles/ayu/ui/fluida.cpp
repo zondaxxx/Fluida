@@ -1,17 +1,31 @@
 #include "ayu/ui/fluida.h"
 
 #include "ayu/ayu_settings.h"
+#include "ayu/data/ayu_database.h"
+#include "ayu/ui/fluida_updater.h"
+#include "base/timer.h"
 #include "core/application.h"
 #include "core/core_settings.h"
+#include "data/data_histories.h"
+#include "data/data_session.h"
+#include "history/history.h"
+#include "main/main_account.h"
+#include "main/main_domain.h"
+#include "main/main_session.h"
+#include "platform/platform_specific.h"
 #include "rpl/event_stream.h"
 #include "rpl/variable.h"
 #include "storage/localstorage.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_theme_editor.h"
 #include "window/themes/window_theme_editor_box.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QMap>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QPixmapCache>
 
 namespace Ayu::Fluida {
 namespace {
@@ -22,6 +36,11 @@ constexpr auto kProfileCard = "fluida-profile-card"_cs;
 constexpr auto kProfileBadge = "fluida-profile-badge"_cs;
 constexpr auto kPostPaging = "fluida-post-paging"_cs;
 constexpr auto kDimming = "fluida-dimming"_cs;
+constexpr auto kMemorySaver = "fluida-memory-saver"_cs;
+constexpr auto kPixmapCacheLimitKb = 12 * 1024;
+constexpr auto kMaxIdleLoadedHistories = 12;
+constexpr auto kMemoryTrimInterval = 5 * 60 * crl::time(1000);
+constexpr auto kMemoryTrimAfterHideDelay = 5 * crl::time(1000);
 auto CurrentDimming = 0;
 
 [[nodiscard]] auto &ProfileUpdates() {
@@ -178,12 +197,14 @@ void Start(rpl::lifetime &lifetime) {
 	CurrentDimming = std::clamp(Core::App().settings().readPref<int>(
 		kDimming,
 		0), 0, 80);
+	QPixmapCache::setCacheLimit(kPixmapCacheLimitKb);
 	Selection() = FromTheme(Theme::Background()->themeObject());
 	Theme::Background()->updates(
 	) | rpl::on_next([](const Update &update) {
 		if (update.type != Update::Type::ApplyingTheme) {
 			return;
 		}
+		QPixmapCache::clear();
 		const auto previous = Selection().current();
 		const auto next = FromTheme(Theme::Background()->themeObject());
 		Selection() = next;
@@ -191,6 +212,33 @@ void Start(rpl::lifetime &lifetime) {
 			AyuSettings::getInstance().setLiquidGlass(next->mode != Mode::Mono);
 		}
 	}, lifetime);
+	const auto periodic = lifetime.make_state<base::Timer>([] {
+		if (MemorySaverEnabled()) {
+			TrimMemoryNow();
+		}
+	});
+	periodic->callEach(kMemoryTrimInterval);
+	const auto hideTrim = lifetime.make_state<base::Timer>([] {
+		if (MemorySaverEnabled()) {
+			TrimMemoryNow();
+		}
+	});
+	QObject::connect(
+		qApp,
+		&QGuiApplication::applicationStateChanged,
+		qApp,
+		[=](Qt::ApplicationState state) {
+			if (state == Qt::ApplicationActive) {
+				hideTrim->cancel();
+			} else if (MemorySaverEnabled()) {
+				hideTrim->callOnce(kMemoryTrimAfterHideDelay);
+			}
+		});
+	lifetime.add([=] {
+		hideTrim->cancel();
+		periodic->cancel();
+	});
+	ScheduleStartupUpdateCheck();
 	const auto &path = Theme::Background()->themeObject().pathAbsolute;
 	const auto first = !Local::oldSettingsVersion() && Theme::IsEmbeddedTheme(path);
 	const auto legacy = !Enabled() && path.startsWith(u":/fluida/preset/"_q);
@@ -217,6 +265,35 @@ bool PostPagingEnabled() {
 
 void SetPostPagingEnabled(bool enabled) {
 	Core::App().settings().writePref<bool>(kPostPaging, enabled);
+}
+
+bool MemorySaverEnabled() {
+	return Core::App().settings().readPref<bool>(kMemorySaver, true);
+}
+
+void SetMemorySaverEnabled(bool enabled) {
+	Core::App().settings().writePref<bool>(kMemorySaver, enabled);
+}
+
+void TrimMemoryNow() {
+	auto keep = base::flat_set<not_null<History*>>();
+	Core::App().enumerateWindows([&](not_null<Window::Controller*> window) {
+		if (const auto session = window->sessionController()) {
+			if (const auto history = session->activeChatCurrent().history()) {
+				keep.emplace(history);
+			}
+		}
+	});
+	for (const auto &[index, account] : Core::App().domain().accounts()) {
+		if (account->sessionExists()) {
+			account->session().data().histories().unloadInactive(
+				keep,
+				kMaxIdleLoadedHistories);
+		}
+	}
+	AyuDatabase::shrinkMemory();
+	QPixmapCache::clear();
+	Platform::TrimMemory();
 }
 
 bool SwitchLightMode(bool night) {
