@@ -26,6 +26,7 @@ jobs:
     env:
       PREPARE_PATH: "Telegram/build/prepare/prepare.py"
       QT_VERSION_PATH: "Telegram/build/qt_version.py"
+      SKIP_DUMPSYMS: "1"
 
     defaults:
       run:
@@ -121,14 +122,14 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.TBUILD }}\ThirdParty
-          key: ${{ runner.OS }}-${{ runner.arch }}-third-party-14.44-${{ env.CACHE_KEY }}-${{ github.run_id }}
+          key: ${{ runner.OS }}-${{ runner.arch }}-third-party-14.44-${{ env.CACHE_KEY }}${{ steps.prepare-libs.outcome == 'success' && '' || format('-{0}', github.run_id) }}
 
       - name: Save Libraries cache
         if: always() && steps.restore-libs.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ env.LibrariesPath }}
-          key: ${{ runner.OS }}-x64-libs-14.44-${{ env.CACHE_KEY }}-${{ github.run_id }}
+          key: ${{ runner.OS }}-x64-libs-14.44-${{ env.CACHE_KEY }}${{ steps.prepare-libs.outcome == 'success' && '' || format('-{0}', github.run_id) }}
 
       - name: Configure Fluida (Release x64)
         if: ${{ steps.prepare-libs.outcome == 'success' }}
