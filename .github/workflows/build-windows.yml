@@ -103,6 +103,35 @@ jobs:
           restore-keys: |
             ${{ runner.OS }}-x64-libs-14.44-
 
+      - name: Patch yanked serde 1.0.229 in wallet-engine
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+
+          libs = Path(os.environ['LibrariesPath'])
+          cargo = libs / 'wallet-engine' / 'Cargo.toml'
+          if cargo.is_file():
+              text = cargo.read_text(encoding='utf-8')
+              if '=1.0.229' in text:
+                  cargo.write_text(text.replace('=1.0.229', '=1.0.230'), encoding='utf-8')
+                  print(f'Patched cached {cargo}')
+
+          prep = Path(os.environ['TBUILD']) / os.environ['REPO_NAME'] / 'Telegram' / 'build' / 'prepare' / 'prepare.py'
+          if prep.is_file():
+              pt = prep.read_text(encoding='utf-8')
+              needle = '    git apply ../patches/wallet-engine.patch\n'
+              patch_line = (
+                  needle
+                  + '    python -c "from pathlib import Path; p=Path(\'Cargo.toml\'); '
+                  + 'p.write_text(p.read_text(encoding=\'utf-8\').replace(\'=1.0.229\', \'=1.0.230\'), encoding=\'utf-8\')"\n'
+              )
+              if needle in pt and '=1.0.230' not in pt:
+                  prep.write_text(pt.replace(needle, patch_line, 1), encoding='utf-8')
+                  print(f'Patched runtime {prep}')
+          PY
+
       - name: Prepare Windows libraries
         id: prepare-libs
         run: |
