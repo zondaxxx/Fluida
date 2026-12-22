@@ -103,7 +103,7 @@ jobs:
           restore-keys: |
             ${{ runner.OS }}-x64-libs-14.44-
 
-      - name: Patch yanked serde 1.0.229 in wallet-engine
+      - name: Repair Rust crate sources and patch serde
         shell: bash
         run: |
           python3 - <<'PY'
@@ -111,6 +111,14 @@ jobs:
           import os
 
           libs = Path(os.environ['LibrariesPath'])
+          cache_keys = libs / 'cache_keys'
+          for crate in ('tlottie', 'wallet-engine', 'tinyasr', 'tinylid', 'tmath', 'tmarkdown'):
+              if not (libs / crate / 'Cargo.toml').is_file() and cache_keys.is_dir():
+                  for key_file in cache_keys.rglob(f'*{crate}*'):
+                      if key_file.is_file():
+                          key_file.unlink()
+                          print(f'Cleared stale cache key {key_file}')
+
           cargo = libs / 'wallet-engine' / 'Cargo.toml'
           if cargo.is_file():
               text = cargo.read_text(encoding='utf-8')
@@ -139,11 +147,11 @@ jobs:
           %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent
 
       - name: Prune intermediate library build files
-        if: always()
+        if: ${{ steps.prepare-libs.outcome == 'success' }}
         shell: bash
         run: |
           if [ -d "$LibrariesPath" ] && [ -f "$TBUILD/$REPO_NAME/Telegram/build/prune_libraries.sh" ]; then
-            bash "$TBUILD/$REPO_NAME/Telegram/build/prune_libraries.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+            bash "$TBUILD/$REPO_NAME/Telegram/build/prune_libraries.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*' -o -path './tinyasr/*' -o -path './tinylid/*'
           fi
 
       - name: Save ThirdParty cache
