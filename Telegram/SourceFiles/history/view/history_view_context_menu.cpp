@@ -500,7 +500,7 @@ void AddDocumentActions(
 				: tr::lng_context_show_in_folder(tr::now)),
 			[=] { ShowInFolder(document); },
 			&st::menuIconShowInFolder);
-		if constexpr (Platform::IsMac()) {
+		if constexpr (Platform::IsMac() || Platform::IsWindows()) {
 			const auto ru = Lang::GetInstance().id().startsWith(u"ru"_q);
 			const auto path = document->filepath(true);
 			menu->addAction(

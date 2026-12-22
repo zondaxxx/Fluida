@@ -54,6 +54,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <propkey.h>
 #include <propvarutil.h>
 #include "ayu/ui/liquid_glass.h"
+#include "ayu/ui/fluida.h"
 
 
 // Taken from qtbase/src/gui/image/qpixmap_win.cpp
@@ -772,7 +773,8 @@ void MainWindow::initHook() {
 		Window::Theme::IsNightMode());
 	rpl::combine(
 		winIdValue(),
-		AyuSettings::getInstance().liquidGlassValue()
+		AyuSettings::getInstance().liquidGlassValue(),
+		rpl::single(rpl::empty) | rpl::then(Ayu::Fluida::Changes())
 	) | rpl::on_next([this] {
 		updateLiquidGlass();
 	}, lifetime());

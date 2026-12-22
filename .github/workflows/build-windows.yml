@@ -1,0 +1,181 @@
+name: Build Fluida (Windows x64)
+
+on:
+  push:
+    branches:
+      - dev
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - 'Telegram/SourceFiles/platform/mac/**'
+      - 'Telegram/SourceFiles/platform/linux/**'
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Windows x64 Release (Portable + Setup)
+    runs-on: windows-latest
+    timeout-minutes: 360
+
+    env:
+      PREPARE_PATH: "Telegram/build/prepare/prepare.py"
+      QT_VERSION_PATH: "Telegram/build/qt_version.py"
+
+    defaults:
+      run:
+        shell: cmd
+
+    steps:
+      - name: Free up disk space
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Get-Service docker -ErrorAction SilentlyContinue | Stop-Service -ErrorAction SilentlyContinue
+          wsl --shutdown 2> $null
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "$env:LOCALAPPDATA\Docker", "C:\ProgramData\DockerDesktop", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\tools\nginx-*", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\Program Files (x86)\R", "C:\rtools*", "C:\Program Files\Google\Chrome*", "C:\Program Files (x86)\Google\Chrome*", "C:\Program Files\Mozilla Firefox*", "C:\ProgramData\Package Cache" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-ChildItem "C:\ProgramData\Microsoft\VisualStudio\Packages" -Exclude _Instances -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_*, C:\hostedtoolcache\windows\NuGet* -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host ('{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB))
+          exit 0
+
+      - name: Prepare build directories
+        run: |
+          mkdir %userprofile%\TBuild\Libraries\win64
+          mkdir %userprofile%\TBuild\ThirdParty
+          mklink /d %GITHUB_WORKSPACE%\TBuild %userprofile%\TBuild
+          echo TBUILD=%GITHUB_WORKSPACE%\TBuild>>%GITHUB_ENV%
+          echo LibrariesPath=%GITHUB_WORKSPACE%\TBuild\Libraries\win64>>%GITHUB_ENV%
+
+      - name: Set repository name
+        shell: bash
+        run: echo "REPO_NAME=${GITHUB_REPOSITORY##*/}" >> "$GITHUB_ENV"
+
+      - name: Checkout Fluida
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}
+
+      - name: Compute cache key and configure git
+        shell: bash
+        run: |
+          echo "$(sha256sum "$TBUILD/$REPO_NAME/$PREPARE_PATH" | awk '{ print $1 }')" >> CACHE_KEY.txt
+          echo "$(sha256sum "$TBUILD/$REPO_NAME/$QT_VERSION_PATH" | awk '{ print $1 }')" >> CACHE_KEY.txt
+          echo "CACHE_KEY=$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')" >> "$GITHUB_ENV"
+          git config --global user.email "ci@fluida.local"
+          git config --global user.name "Fluida CI"
+
+      - name: Initialize MSVC x64 Native Tools
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure NuGet sources
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json & exit 0
+
+      - name: ThirdParty cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TBUILD }}\ThirdParty
+          key: ${{ runner.OS }}-${{ runner.arch }}-third-party-${{ env.CACHE_KEY }}
+          restore-keys: |
+            ${{ runner.OS }}-${{ runner.arch }}-third-party-
+          save-always: true
+
+      - name: Libraries cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.LibrariesPath }}
+          key: ${{ runner.OS }}-x64-libs-${{ env.CACHE_KEY }}
+          restore-keys: |
+            ${{ runner.OS }}-x64-libs-
+          save-always: true
+
+      - name: Prepare Windows libraries
+        run: |
+          set CARGO_INCREMENTAL=0
+          %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent
+
+      - name: Configure Fluida (Release x64)
+        shell: bash
+        run: |
+          API_ID="${{ secrets.TDESKTOP_API_ID }}"
+          API_HASH="${{ secrets.TDESKTOP_API_HASH }}"
+          if [ -z "$API_ID" ]; then API_ID="2040"; fi
+          if [ -z "$API_HASH" ]; then API_HASH="b18441a1ff607e10a989891a5462e627"; fi
+          cd "$TBUILD/$REPO_NAME/Telegram"
+          cmd //c "configure.bat x64 -D TDESKTOP_API_ID=$API_ID -D TDESKTOP_API_HASH=$API_HASH -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT="
+
+      - name: Build Fluida (Release x64)
+        run: |
+          cd %TBUILD%\%REPO_NAME%
+          cmake --build out --config Release --target Telegram --parallel
+          if not exist out\Release\Fluida.exe exit /b 1
+
+      - name: Package Portable ZIP and Setup EXE
+        shell: pwsh
+        run: |
+          $repo = "$env:TBUILD\$env:REPO_NAME"
+          $rel = "$repo\out\Release"
+          $art = "$env:GITHUB_WORKSPACE\artifacts"
+          $stage = "$env:GITHUB_WORKSPACE\portable-stage"
+          New-Item -ItemType Directory -Force -Path $art, $stage | Out-Null
+
+          Copy-Item "$rel\Fluida.exe" "$stage\Fluida.exe" -Force
+          if (Test-Path "$rel\modules\x64") {
+            Copy-Item "$rel\modules\x64" "$stage\modules\x64" -Recurse -Force
+          }
+          Compress-Archive -Path "$stage\*" -DestinationPath "$art\Fluida-Windows-x64-Portable.zip" -Force
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+
+          $verRaw = Get-Content "$repo\Telegram\build\version" -Raw
+          $appVer = if ($verRaw -match 'AppVersionStr\s+([0-9.]+)') { $Matches[1] } else { "7.5.1" }
+          $appVerFull = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { $appVer }
+
+          & $iscc `
+            "/DMyBuildTarget=win64" `
+            "/DMyAppVersion=$appVer" `
+            "/DMyAppVersionFull=$appVerFull" `
+            "/DMyOutputBaseFilename=Fluida-Windows-x64-Setup" `
+            "/DReleasePath=$rel" `
+            "/O$art" `
+            "$repo\Telegram\build\setup.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem $art
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fluida-Windows-x64
+          path: ${{ github.workspace }}\artifacts\*
+
+      - name: Publish GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PORTABLE="$GITHUB_WORKSPACE/artifacts/Fluida-Windows-x64-Portable.zip"
+          SETUP="$GITHUB_WORKSPACE/artifacts/Fluida-Windows-x64-Setup.exe"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$PORTABLE" "$SETUP" -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$PORTABLE" "$SETUP" -R "$GITHUB_REPOSITORY" --title "Fluida $TAG" --generate-notes
+          fi

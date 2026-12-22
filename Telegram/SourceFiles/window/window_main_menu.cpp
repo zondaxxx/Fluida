@@ -1061,7 +1061,7 @@ void MainMenu::resizeEvent(QResizeEvent *e) {
 
 void MainMenu::updateControlsGeometry() {
 	_userpicButton->moveToLeft(
-		(Platform::IsMac() && Ayu::Fluida::Enabled())
+		((Platform::IsMac() || Platform::IsWindows()) && Ayu::Fluida::Enabled())
 			? (width() - _userpicButton->width()) / 2
 			: st::mainMenuUserpicLeft,
 		st::mainMenuUserpicTop);

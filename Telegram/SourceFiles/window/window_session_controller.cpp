@@ -3584,7 +3584,7 @@ int SessionController::filtersWidth() const {
 }
 
 bool SessionController::enoughSpaceForFilters() const {
-	if (Platform::IsMac() && isPrimary() && Ayu::Fluida::Enabled()) {
+	if ((Platform::IsMac() || Platform::IsWindows()) && isPrimary() && Ayu::Fluida::Enabled()) {
 		return true;
 	}
 	const auto width = Ayu::Fluida::Enabled()

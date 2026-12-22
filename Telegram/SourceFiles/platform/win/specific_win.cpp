@@ -27,9 +27,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/localstorage.h"
 #include "core/application.h"
 #include "window/window_controller.h"
+#include "window/themes/window_theme.h"
 #include "core/crash_reports.h"
-#include "core/version.h"
+#include "base/flat_map.h"
 
+#include <QtCore/QDir>
+#include <QtCore/QFileInfo>
 #include <QtCore/QOperatingSystemVersion>
 #include <QtWidgets/QApplication>
 #include <QtGui/QDesktopServices>
@@ -38,6 +41,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <Shobjidl.h>
 #include <ShObjIdl_core.h>
 #include <shellapi.h>
+#include <malloc.h>
+
+#pragma warning(push)
+#pragma warning(disable:4265)
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
+#include <winrt/Windows.Storage.h>
+#pragma warning(pop)
 
 #include <openssl/conf.h>
 #include <openssl/engine.h>
@@ -65,6 +77,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ui/fluida_text.h"
+#include "ayu/ui/liquid_glass.h"
 
 
 #ifndef DCX_USESTYLE
@@ -550,15 +563,107 @@ void SetWindowScreenshotProtection(not_null<QWidget*> window, bool enabled) {
 }
 
 void SetWindowLiquidGlass(not_null<QWidget*> window, bool enabled) {
+	const auto hwnd = reinterpret_cast<HWND>(window->internalWinId());
+	if (!hwnd || !Ayu::SupportsWindowGlass()) {
+		return;
+	}
+	const auto allow = enabled
+		&& !(GetWindowLongPtr(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED);
+	if (!allow && !window->property(Ayu::kGlassActive).toBool()) {
+		return;
+	}
+	const auto setBackdrop = [=](DWM_SYSTEMBACKDROP_TYPE type) {
+		return DwmSetWindowAttribute(
+			hwnd,
+			DWMWA_SYSTEMBACKDROP_TYPE,
+			&type,
+			sizeof(type));
+	};
+	constexpr auto glass = MARGINS{ -1 };
+	const auto active = allow
+		&& SUCCEEDED(setBackdrop(DWMSBT_TRANSIENTWINDOW))
+		&& SUCCEEDED(DwmExtendFrameIntoClientArea(hwnd, &glass));
+	if (!active) {
+		const auto reset = MARGINS();
+		DwmExtendFrameIntoClientArea(hwnd, &reset);
+		setBackdrop(DWMSBT_AUTO);
+	}
+	const auto dark = BOOL(active && Window::Theme::IsNightMode());
+	DwmSetWindowAttribute(
+		hwnd,
+		DWMWA_USE_IMMERSIVE_DARK_MODE,
+		&dark,
+		sizeof(dark));
+	window->setProperty(Ayu::kGlassActive, active);
 }
 
 void TrimMemory() {
+	HeapCompact(GetProcessHeap(), 0);
+	_heapmin();
+	SetProcessWorkingSetSizeEx(GetCurrentProcess(), SIZE_T(-1), SIZE_T(-1), 0);
 }
 
 void ShowNativeShareSheet(
 		not_null<QWidget*> parent,
 		QPoint globalPos,
 		const QString &filepath) {
+	if (filepath.isEmpty()
+		|| !QFileInfo::exists(filepath)
+		|| !base::WinRT::Supported()) {
+		return;
+	}
+	const auto hwnd = reinterpret_cast<HWND>(parent->window()->winId());
+	if (!hwnd) {
+		return;
+	}
+	const auto nativePath = QDir::toNativeSeparators(filepath).toStdWString();
+	const auto fileName = QFileInfo(filepath).fileName().toStdWString();
+	base::WinRT::Try([&] {
+		using namespace winrt::Windows::ApplicationModel::DataTransfer;
+		using namespace winrt::Windows::Storage;
+		using namespace winrt::Windows::Foundation;
+		const auto interop = winrt::get_activation_factory<
+			DataTransferManager,
+			IDataTransferManagerInterop>();
+		auto manager = DataTransferManager{ nullptr };
+		winrt::check_hresult(interop->GetForWindow(
+			hwnd,
+			winrt::guid_of<DataTransferManager>(),
+			winrt::put_abi(manager)));
+		static auto tokens = base::flat_map<HWND, winrt::event_token>();
+		if (const auto it = tokens.find(hwnd); it != tokens.end()) {
+			manager.DataRequested(it->second);
+			tokens.erase(it);
+		}
+		const auto token = manager.DataRequested([=](
+				const DataTransferManager &,
+				const DataRequestedEventArgs &args) {
+			const auto request = args.Request();
+			const auto deferral = request.GetDeferral();
+			const auto operation = StorageFile::GetFileFromPathAsync(
+				winrt::hstring(nativePath));
+			operation.Completed([=](
+					const IAsyncOperation<StorageFile> &op,
+					AsyncStatus status) {
+				const auto finish = gsl::finally([deferral] {
+					deferral.Complete();
+				});
+				if (status != AsyncStatus::Completed) {
+					return;
+				}
+				base::WinRT::TryNoCheck([&] {
+					const auto file = op.GetResults();
+					auto data = request.Data();
+					data.Properties().Title(winrt::hstring(fileName));
+					auto items = winrt::single_threaded_vector<IStorageItem>(
+						std::vector<IStorageItem>{ file });
+					data.SetStorageItems(items);
+				});
+			});
+		});
+		tokens.emplace(hwnd, token);
+		winrt::check_hresult(interop->ShowShareUIForWindow(hwnd));
+	});
 }
 
 void SetWindowPriority(not_null<QWidget*> window, uint32 priority) {

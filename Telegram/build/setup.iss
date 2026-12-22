@@ -1,9 +1,9 @@
 #define MyAppShortName "Fluida"
 #define MyAppName "Fluida"
-#define MyAppPublisher "Radolyn Labs"
-#define MyAppURL "https://github.com/AyuGram"
+#define MyAppPublisher "Fluida"
+#define MyAppURL "https://github.com/zondaxxx/Fluida"
 #define MyAppExeName "Fluida.exe"
-#define MyAppId "53F49750-6209-4FBF-9CA8-7A333C87D666"
+#define MyAppId "8E4C7D21-9A63-4B5E-B712-4F92A6E1C804"
 #define CurrentYear GetDateTimeString('yyyy','','')
 
 [Setup]
@@ -34,7 +34,9 @@ CloseApplications=force
 DisableDirPage=no
 DisableProgramGroupPage=no
 WizardStyle=modern
+#ifdef MySignTool
 SignTool=sha256
+#endif
 
 #ifndef MyOutputBaseFilename
   #if MyBuildTarget == "winarm"
@@ -79,10 +81,16 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#ReleasePath}\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+#if FileExists(ReleasePath + "\Updater.exe")
 Source: "{#ReleasePath}\Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
+#endif
+#if FileExists(ReleasePath + "\" + ModulesFolder + "\TelegramWidgetHelper.exe")
 Source: "{#ReleasePath}\{#ModulesFolder}\TelegramWidgetHelper.exe"; DestDir: "{app}\{#ModulesFolder}"; Flags: ignoreversion
+#endif
 #if MyBuildTarget != "winarm"
+#if FileExists(ReleasePath + "\" + ModulesFolder + "\d3d\d3dcompiler_47.dll")
 Source: "{#ReleasePath}\{#ModulesFolder}\d3d\d3dcompiler_47.dll"; DestDir: "{app}\{#ModulesFolder}\d3d"; Flags: ignoreversion
+#endif
 #endif
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files
 
