@@ -42,11 +42,11 @@ void PaintReveal(
 		QPoint origin,
 		const QPixmap &before,
 		float64 progress) {
-	const auto far = std::hypot(
+	const auto furthest = std::hypot(
 		std::max(origin.x(), bounds.width() - origin.x()),
 		std::max(origin.y(), bounds.height() - origin.y()));
 	const auto t = anim::sineInOut(1., progress);
-	const auto radius = (far + st::lineWidth) * t;
+	const auto radius = (furthest + st::lineWidth) * t;
 	const auto pulse = std::sin(M_PI * t);
 	auto edge = QPainterPath();
 	constexpr auto kSamples = 144;

@@ -182,7 +182,7 @@ jobs:
       - name: Build Fluida (Release x64)
         run: |
           cd %TBUILD%\%REPO_NAME%
-          cmake --build out --config Release --target Telegram --parallel
+          cmake --build out --config Release --target Telegram -- /m:1 /p:CL_MPCount=2 /p:PreferredToolArchitecture=x64
           if not exist out\Release\Fluida.exe exit /b 1
 
       - name: Package Portable ZIP and Setup EXE
