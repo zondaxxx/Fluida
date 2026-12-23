@@ -176,13 +176,14 @@ jobs:
           API_HASH="${{ secrets.TDESKTOP_API_HASH }}"
           if [ -z "$API_ID" ]; then API_ID="2040"; fi
           if [ -z "$API_HASH" ]; then API_HASH="b18441a1ff607e10a989891a5462e627"; fi
+          python3 -c "from pathlib import Path; p=Path('$TBUILD/$REPO_NAME/cmake/options_win.cmake'); p.write_text(p.read_text(encoding='utf-8').replace('/MP     # Enable multi process build.', '# /MP disabled for Ninja'), encoding='utf-8')"
           cd "$TBUILD/$REPO_NAME/Telegram"
-          cmd //c "configure.bat x64 -D TDESKTOP_API_ID=$API_ID -D TDESKTOP_API_HASH=$API_HASH -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT="
+          cmd //c 'configure.bat -G "Ninja Multi-Config" -D TDESKTOP_API_ID='"$API_ID"' -D TDESKTOP_API_HASH='"$API_HASH"' -D CMAKE_CONFIGURATION_TYPES=Release -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT='
 
       - name: Build Fluida (Release x64)
         run: |
           cd %TBUILD%\%REPO_NAME%
-          cmake --build out --config Release --target Telegram -- /m:1 /p:CL_MPCount=2 /p:PreferredToolArchitecture=x64
+          cmake --build out --config Release --target Telegram -- -j 3
           if not exist out\Release\Fluida.exe exit /b 1
 
       - name: Package Portable ZIP and Setup EXE
