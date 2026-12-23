@@ -223,7 +223,7 @@ void Start(rpl::lifetime &lifetime) {
 			TrimMemoryNow();
 		}
 	});
-	QObject::connect(
+	const auto stateConnection = QObject::connect(
 		qApp,
 		&QGuiApplication::applicationStateChanged,
 		qApp,
@@ -235,6 +235,7 @@ void Start(rpl::lifetime &lifetime) {
 			}
 		});
 	lifetime.add([=] {
+		QObject::disconnect(stateConnection);
 		hideTrim->cancel();
 		periodic->cancel();
 	});
@@ -281,6 +282,9 @@ void TrimMemoryNow() {
 		if (const auto session = window->sessionController()) {
 			if (const auto history = session->activeChatCurrent().history()) {
 				keep.emplace(history);
+				if (const auto migrated = history->migrateFrom()) {
+					keep.emplace(migrated);
+				}
 			}
 		}
 	});

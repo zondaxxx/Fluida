@@ -299,8 +299,8 @@ void initialize() {
 }
 
 void shrinkMemory() {
-	std::lock_guard lock(databaseMutex);
-	if (databaseHandle) {
+	std::unique_lock lock(databaseMutex, std::try_to_lock);
+	if (lock && databaseHandle) {
 		sqlite3_exec(databaseHandle, "PRAGMA shrink_memory;", nullptr, nullptr, nullptr);
 	}
 }

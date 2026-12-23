@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "main/main_session.h"
 #include "base/crc32hash.h"
+#include "base/invoke_queued.h"
 #include "base/platform/win/base_windows_wrl.h"
 #include "base/platform/base_platform_info.h"
 #include "core/application.h"
@@ -510,6 +511,22 @@ void MainWindow::updateLiquidGlass() {
 			sizeof(dark));
 	}
 	setLiquidGlassActive(active);
+}
+
+void MainWindow::stateChangedHook(Qt::WindowState state) {
+	if (state == Qt::WindowMinimized) {
+		_wasMinimized = true;
+		return;
+	}
+	if (_wasMinimized) {
+		_wasMinimized = false;
+		InvokeQueued(this, [=] {
+			if (!(windowState() & Qt::WindowMinimized)) {
+				updateLiquidGlass();
+				Ui::ForceFullRepaint(this);
+			}
+		});
+	}
 }
 
 void MainWindow::shadowsActivate() {

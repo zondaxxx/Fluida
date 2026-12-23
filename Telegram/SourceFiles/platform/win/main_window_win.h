@@ -42,6 +42,7 @@ public:
 
 protected:
 	void initHook() override;
+	void stateChangedHook(Qt::WindowState state) override;
 	void unreadCounterChangedHook() override;
 
 	void workmodeUpdated(Core::Settings::WorkMode mode) override;
@@ -103,6 +104,7 @@ private:
 	crl::time _lastDeactivateTime = 0;
 
 	bool _hasActiveFrame = false;
+	bool _wasMinimized = false;
 
 };
 

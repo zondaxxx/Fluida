@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <Shobjidl.h>
 #include <ShObjIdl_core.h>
 #include <shellapi.h>
-#include <malloc.h>
 
 #pragma warning(push)
 #pragma warning(disable:4265)
@@ -598,9 +597,6 @@ void SetWindowLiquidGlass(not_null<QWidget*> window, bool enabled) {
 }
 
 void TrimMemory() {
-	HeapCompact(GetProcessHeap(), 0);
-	_heapmin();
-	SetProcessWorkingSetSizeEx(GetCurrentProcess(), SIZE_T(-1), SIZE_T(-1), 0);
 }
 
 void ShowNativeShareSheet(
